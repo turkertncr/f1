@@ -23,6 +23,6 @@ public class LocationController {
             @Positive @RequestParam int driverNumber,
             @Positive @RequestParam int lapNumber
     ) {
-        return locationService.loadLocations(sessionKey, lapNumber, driverNumber);
+        return locationService.loadLocations(sessionKey, driverNumber, lapNumber);
     }
 }

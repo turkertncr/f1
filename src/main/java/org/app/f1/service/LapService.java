@@ -3,20 +3,19 @@ package org.app.f1.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.app.f1.dto.request.LapRequest;
-import org.app.f1.dto.response.DriverResponse;
 import org.app.f1.entities.*;
 import org.app.f1.exception.ResourceNotFoundException;
-import org.app.f1.repositories.DriverEntryRepo;
 import org.app.f1.repositories.LapRepo;
-import org.app.f1.repositories.SectorRepo;
+import org.app.f1.repositories.SessionRepo;
 import org.app.f1.service.openf1.OpenF1Client;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -28,32 +27,67 @@ public class LapService {
     private final OpenF1Client openF1Client;
     private final SessionService sessionService;
     private final DataImportService dataImportService;
-    private final DriverEntryRepo driverEntryRepo;
     private final LapRepo lapRepo;
-    private final SectorRepo sectorRepo;
-    private final DriverService driverService;
+    private final SessionRepo sessionRepo;
 
     @Value("${outlier_threshold}")
     private double OUTLIER_THRESHOLD;
 
+    @Transactional
     public List<Lap> getLaps(int sessionKey, int driverNumber) {
-        if (sectorRepo.existsByLapSessionSessionKeyAndLapDriverNumber(sessionKey, driverNumber)) {
-            return lapRepo.findAllBySessionKeyAndDriverNumber(sessionKey, driverNumber);
+        Session session = sessionService.fetchSession(sessionKey);
+
+        if (!session.lapsComplete()) {
+            if (session.hasSettled(Instant.now())) {
+                // Finished session: one full import covers every driver and marks the session complete.
+                importAllLaps(session);
+            } else {
+                // Live session: keep pulling this driver's laps; upserts fill in the new ones.
+                List<LapRequest> requests = openF1Client.getLaps(sessionKey, driverNumber);
+                saveLapsAndSectors(session, requests,
+                        () -> lapRepo.getAllBySessionKeyAndDriverNumber(sessionKey, driverNumber));
+            }
         }
-
-        List<Lap> laps = lapRepo.getAllBySessionKeyAndDriverNumber(sessionKey, driverNumber);
-        List<LapRequest> requests = openF1Client.getLaps(sessionKey, driverNumber);
-
-        if (laps.isEmpty()) {
-            Session session = sessionService.fetchSession(sessionKey);
-            double median = computeMedian(requests);
-            dataImportService.saveAllLaps(filterOutlier(requests, session, median));
-            laps = lapRepo.getAllBySessionKeyAndDriverNumber(sessionKey, driverNumber);
-        }
-
-        saveSectors(laps, requests);
 
         return lapRepo.findAllBySessionKeyAndDriverNumber(sessionKey, driverNumber);
+    }
+
+    @Transactional
+    public Lap getLap(int sessionKey, int driverNumber, int lapNumber) {
+        return lapRepo.findBySessionKeyAndDriverNumberAndLapNumber(sessionKey, driverNumber, lapNumber)
+                .orElseGet(() -> getLaps(sessionKey, driverNumber).stream()
+                        .filter(l -> l.getLapNumber() == lapNumber)
+                        .findFirst()
+                        .orElseThrow(() -> new ResourceNotFoundException(
+                                "Lap " + lapNumber + " not found for driver " + driverNumber)));
+    }
+
+    @Transactional
+    public List<Lap> getAllLaps(int sessionKey) {
+        Session session = sessionService.fetchSession(sessionKey);
+        if (!session.lapsComplete()) {
+            importAllLaps(session);
+        }
+        return lapRepo.getAllBySessionKey(sessionKey);
+    }
+
+    private void importAllLaps(Session session) {
+        int sessionKey = session.getSessionKey();
+        List<LapRequest> requests = openF1Client.getAllLaps(sessionKey);
+        if (requests.isEmpty()) {
+            return;
+        }
+        saveLapsAndSectors(session, requests, () -> lapRepo.getAllBySessionKey(sessionKey));
+        sessionRepo.markLapsLoaded(sessionKey, Instant.now());
+    }
+
+    private void saveLapsAndSectors(Session session, List<LapRequest> requests, Supplier<List<Lap>> reloadLaps) {
+        if (requests.isEmpty()) {
+            return;
+        }
+        double median = computeMedian(requests);
+        dataImportService.saveAllLaps(filterOutlier(requests, session, median));
+        saveSectors(reloadLaps.get(), requests);
     }
 
     private void saveSectors(List<Lap> savedLaps, List<LapRequest> requests) {
@@ -64,7 +98,7 @@ public class LapService {
                 .flatMap(request -> {
                     Lap lap = byDriverAndLapNumber.get(request.driverNumber() + "-" + request.lapNumber());
                     if (lap == null) {
-                        return Stream.<Sector>empty();
+                        return Stream.empty();
                     }
                     return Stream.of(
                             buildSector(lap, 1, request.sectorDuration1(), request.sectorSegments1()),
@@ -86,42 +120,6 @@ public class LapService {
                     return request.buildEntity(session, isOutlier);
                 })
                 .toList();
-    }
-
-    public Lap getLap(int lapNumber, int sessionKey, int driverNumber) {
-        return lapRepo.findBySessionKeyAndDriverNumberAndLapNumber(sessionKey, driverNumber, lapNumber)
-                .orElseGet(() -> getLaps(sessionKey, driverNumber).stream()
-                        .filter(l -> l.getLapNumber() == lapNumber)
-                        .findFirst()
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "Lap " + lapNumber + " not found for driver " + driverNumber)));
-    }
-
-    public List<Lap> getAllLaps(int sessionKey) {
-        Session session = sessionService.fetchSession(sessionKey);
-        var allLaps = lapRepo.getAllBySessionKey(sessionKey);
-
-        Set<Integer> numbers = allLaps.stream()
-                .map(Lap::getDriverNumber)
-                .collect(Collectors.toSet());
-
-        int year = session.getMeeting().getYear();
-        Set<Integer> sessionDriverNumbers = driverEntryRepo
-                .findByDriverInAndSeason(session.getDrivers(), year)
-                .stream()
-                .map(DriverEntry::getDriverNumber)
-                .collect(Collectors.toSet());
-
-        boolean shouldFetch = !numbers.containsAll(sessionDriverNumbers);
-
-        if (shouldFetch) {
-            List<LapRequest> requestedLaps = openF1Client.getAllLaps(sessionKey);
-            double median = computeMedian(requestedLaps);
-            dataImportService.saveAllLaps(filterOutlier(requestedLaps, session, median));
-            allLaps = lapRepo.getAllBySessionKey(sessionKey);
-            saveSectors(allLaps, requestedLaps);
-        }
-        return allLaps;
     }
 
     private double computeMedian(List<LapRequest> requests) {

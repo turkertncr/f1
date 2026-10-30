@@ -3,6 +3,7 @@ package org.app.f1.entities;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Objects;
@@ -51,6 +52,19 @@ public class Session {
             inverseJoinColumns = @JoinColumn(name = "driver_id")
     )
     private Set<Driver> drivers = new HashSet<>();
+
+    @Column(name = "laps_loaded_at")
+    private Instant lapsLoadedAt;
+
+    private static final Duration SETTLE_TIME = Duration.ofHours(1);
+
+    public boolean hasSettled(Instant now) {
+        return now.isAfter(dateEnd.plus(SETTLE_TIME));
+    }
+
+    public boolean lapsComplete() {
+        return lapsLoadedAt != null && hasSettled(lapsLoadedAt);
+    }
 
     @Override
     public boolean equals(Object o) {

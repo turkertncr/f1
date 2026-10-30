@@ -100,3 +100,37 @@ export interface TeamStanding {
   points: number;
   team_colour: string | null;
 }
+
+// One entry per Grand Prix: cumulative driver points after that weekend's race.
+export interface DriverProgressionPoint {
+  driver_number: number;
+  full_name: string | null;
+  points: number;
+}
+
+export interface DriverProgressionRound {
+  round: number;
+  meeting_name: string;
+  /** Optional 3-letter code for the axis label (OpenF1 meeting country_code, e.g. "AUT"). */
+  country_code?: string | null;
+  session_key: number;
+  standings: DriverProgressionPoint[];
+}
+
+export interface DriverLap {
+  driver_number : number;
+  lap_number : number;
+}
+
+export interface Comparison {
+  driver_number : number;
+  lap_number : number;
+  deltas: number[];
+}
+
+export interface Delta {
+  session_key: number;
+  reference: DriverLap;
+  step_meters: number;
+  comparisons: Comparison[];
+}

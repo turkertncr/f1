@@ -10,4 +10,6 @@ import java.util.List;
 public interface StandingsRepo<T extends Standings> extends JpaRepository<T, Long> {
 
     List<T> findBySessionKey(int sessionKey);
+
+//    List<T> findBySessionKeyBetween(int minSessionKey, int maxSessionKey);
 }

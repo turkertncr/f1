@@ -23,14 +23,14 @@ public class StintService {
     private final DataImportService dataImportService;
 
     @Cacheable(value = "stints", key = "#sessionKey + '-' + #driverNumber", unless = "#result.isEmpty()")
-    public List<StintResponse> findStintsByDriverNumber(int driverNumber, int sessionKey) {
+    public List<StintResponse> findStints(int sessionKey, int driverNumber) {
 
-        Optional<List<Stint>> stint = stintRepo.findStintsByDriverNumberAndSessionSessionKeyOrderByStintNumberAsc(driverNumber, sessionKey);
+        Optional<List<Stint>> stint = stintRepo.findBySessionSessionKeyAndDriverNumberOrderByStintNumberAsc(sessionKey, driverNumber);
         List<Stint> stints;
 
         if (stint.isEmpty() || stint.get().isEmpty()) {
             Session session = sessionService.fetchSession(sessionKey);
-            stints = openF1Client.getStints(driverNumber, session);
+            stints = openF1Client.getStints(session, driverNumber);
             if (!stints.isEmpty()) {
                 stints.forEach(st -> {
                     st.setMeeting(session.getMeeting());

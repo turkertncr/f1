@@ -31,40 +31,64 @@ public class CarDataService {
     private final OpenF1Client openF1Client;
     private final DataImportService dataImportService;
 
-    public List<CarData> loadCarDataByLap(int sessionKey, int lapNumber, int driverNumber) {
+    public List<CarData> loadCarDataByLap(int sessionKey, int driverNumber, int lapNumber) {
 
-        Lap lap = lapService.getLap(lapNumber, sessionKey, driverNumber);
+        Lap lap = lapService.getLap(sessionKey, driverNumber, lapNumber);
         Lap.TimeWindow window = lap.timeWindow().orElseThrow(() -> new ResourceNotFoundException(
                 "Lap " + lapNumber + " of driver " + driverNumber + " has no start time or duration, "
                         + "so its car data cannot be located"));
 
-        var data = carDataRepo.loadCarData(sessionKey, window.start(), window.end(), driverNumber);
-        if (!data.isEmpty()) {
-            return interpolateCarData(data);
+        long durationMs = Math.round(lap.getDuration() * 1000);
+        Instant lapEnd = nextLapStart(sessionKey, driverNumber, lapNumber)
+                .orElse(lap.getLapStart().plusMillis(durationMs));
+        Instant lapStart = lapEnd.minusMillis(durationMs);
+
+        Instant from = lapStart.minus(EDGE_PADDING);
+        Instant to = lapEnd.plus(EDGE_PADDING);
+
+        var data = carDataRepo.loadCarData(sessionKey, driverNumber, from, to);
+        if (window.isCoveredBy(data.stream().map(CarData::getDate).toList()) && coversBounds(data, lapStart, lapEnd)) {
+            return interpolateCarData(data, lapStart, lapEnd);
         }
 
         Session session = sessionService.fetchSession(sessionKey);
-        List<CarDataRequest> requests = openF1Client.getCarData(driverNumber, window.start(), window.end(), sessionKey);
+        List<CarDataRequest> requests = openF1Client.getCarData(sessionKey, driverNumber, from, to);
         List<CarData> carData = requests.stream().map(rq -> rq.buildEntity(session, lapNumber)).toList();
 
         dataImportService.saveAllCarData(carData);
-        return interpolateCarData(carData);
+        return interpolateCarData(carData, lapStart, lapEnd);
     }
 
-    @Cacheable(value = "car_data", key = "#sessionKey + ':' + #lapNumber + ':' + #driverNumber", unless = "#result.isEmpty()")
-    public List<CarDataResponse> getCarDataResponse(int sessionKey, int lapNumber, int driverNumber) {
-        return loadCarDataByLap(sessionKey, lapNumber, driverNumber)
+    private static final Duration EDGE_PADDING = Duration.ofSeconds(1);
+
+    private java.util.Optional<Instant> nextLapStart(int sessionKey, int driverNumber, int lapNumber) {
+        try {
+            return java.util.Optional.ofNullable(lapService.getLap(sessionKey, driverNumber, lapNumber + 1).getLapStart());
+        } catch (ResourceNotFoundException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static boolean coversBounds(List<CarData> data, Instant start, Instant end) {
+        return !data.isEmpty()
+                && !data.get(0).getDate().isAfter(start)
+                && !data.get(data.size() - 1).getDate().isBefore(end);
+    }
+
+    @Cacheable(value = "car_data", key = "#sessionKey + ':' + #driverNumber + ':' + #lapNumber", unless = "#result.isEmpty()")
+    public List<CarDataResponse> getCarDataResponse(int sessionKey, int driverNumber, int lapNumber) {
+        return loadCarDataByLap(sessionKey, driverNumber, lapNumber)
                 .stream()
                 .map(CarDataResponse::fromEntity).toList();
     }
 
     public Map<Integer, List<CarData>> getCarDataFromDb(int sessionKey, int driverNumber) {
-        return carDataRepo.getAllByDriverNumberAndSession(driverNumber, sessionKey)
+        return carDataRepo.getAllBySessionAndDriverNumber(sessionKey, driverNumber)
                 .stream()
                 .collect(Collectors.groupingBy(CarData::getLapNumber));
     }
 
-    public List<CarData> interpolateCarData(List<CarData> data) {
+    public List<CarData> interpolateCarData(List<CarData> data, Instant start, Instant end) {
 
         if (data == null || data.size() < 2) {
             return data;
@@ -72,25 +96,20 @@ public class CarDataService {
 
         CarData first = data.get(0);
         CarData second = data.get(1);
-        CarData last = data.get(data.size() - 1);
 
-        long curr = first.getDate().toEpochMilli(); // current time
-        long lst = last.getDate().toEpochMilli(); // last time
+        long startMs = start.toEpochMilli();
+        long lst = end.toEpochMilli(); // last time
+        long curr = startMs - 50; // current time
 
         Integer driverNumber = first.getDriverNumber();
         Session session = first.getSession();
         Integer lapNumber = first.getLapNumber();
 
         List<CarData> processed = new ArrayList<>();
-        processed.add(first);
 
         int idx = 2;
         while (curr < lst) {
-            curr += 50;
-
-            if (curr >= lst) {
-                break;
-            }
+            curr = Math.min(curr + 50, lst);
 
             long t1 = second.getDate().toEpochMilli();
 
@@ -108,8 +127,8 @@ public class CarDataService {
 
             if (dx10 == 0) continue;
 
-            int speed = (int) ((first.getSpeed() * dx1 + second.getSpeed() * dx0) / dx10);
-            int throttle = (int) ((first.getThrottle() * dx1 + second.getThrottle() * dx0) / dx10);
+            int speed = (int) Math.round((first.getSpeed() * dx1 + second.getSpeed() * dx0) / (double) dx10);
+            int throttle = (int) Math.round((first.getThrottle() * dx1 + second.getThrottle() * dx0) / (double) dx10);
 
             boolean brake = dx1 > dx0 ? first.getBrake() : second.getBrake();
             int gear = dx1 > dx0 ? first.getGear() : second.getGear();
@@ -130,7 +149,6 @@ public class CarDataService {
 
             processed.add(cd);
         }
-        processed.add(last);
 
         return processed;
     }

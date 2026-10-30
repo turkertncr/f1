@@ -28,15 +28,15 @@ export default function ComparativeTrackMap({ sessionKey, baseDriverNumber, base
   }, [sessionKey, baseDriverNumber, baseLapNumber]);
 
   if (error) return (
-      <div className="flex flex-col items-center justify-center h-full text-neutral-500 gap-3">
-          <span className="text-xs font-bold uppercase tracking-widest">No track data for this lap</span>
+      <div className="flex items-center justify-center h-full text-sm text-ink-3">
+          No track data for this lap
       </div>
   );
 
   if (points.length === 0 || driversData.length === 0) return (
-      <div className="flex flex-col items-center justify-center h-full text-neutral-500 gap-3">
-          <div className="w-5 h-5 border-2 border-neutral-500 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-bold uppercase tracking-widest">Loading Track Geometry</span>
+      <div className="flex items-center justify-center gap-2 h-full text-sm text-ink-3">
+          <span className="spinner" aria-hidden="true" />
+          Loading track…
       </div>
   );
 
@@ -61,7 +61,7 @@ export default function ComparativeTrackMap({ sessionKey, baseDriverNumber, base
       // Fallback
       let d = `M ${points[0].x} ${points[0].y}`;
       for (let i = 1; i < points.length; i++) d += ` L ${points[i].x} ${points[i].y}`;
-      segments.push({ path: d, color: '#555' });
+      segments.push({ path: d, color: 'var(--baseline)' });
   } else {
       let currentPath = `M ${points[0].x} ${points[0].y}`;
       let currentColor = validDrivers[0].color;
@@ -105,7 +105,7 @@ export default function ComparativeTrackMap({ sessionKey, baseDriverNumber, base
   }
 
   return (
-      <svg viewBox={viewBox} className="w-full h-full max-h-[300px] drop-shadow-2xl">
+      <svg viewBox={viewBox} className="w-full h-full max-h-[300px]">
           <g transform="scale(1, -1)">
               {segments.map((seg, idx) => (
                   <path
@@ -116,7 +116,6 @@ export default function ComparativeTrackMap({ sessionKey, baseDriverNumber, base
                       strokeWidth={250}
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      className="transition-all duration-360"
                   />
               ))}
           </g>

@@ -23,15 +23,15 @@ public class LocationService {
     private final SessionService sessionService;
     private final DataImportService dataImportService;
 
-    @Cacheable(value = "locations", key = "#sessionKey + ':' + #lapNumber + ':' + #driverNumber", unless = "#result.isEmpty()")
-    public List<LocationResponse> loadLocations(int sessionKey, int lapNumber, int driverNumber) {
-        var lap = lapService.getLap(lapNumber, sessionKey, driverNumber);
+    @Cacheable(value = "locations", key = "#sessionKey + ':' + #driverNumber + ':' + #lapNumber", unless = "#result.isEmpty()")
+    public List<LocationResponse> loadLocations(int sessionKey, int driverNumber, int lapNumber) {
+        var lap = lapService.getLap(sessionKey, driverNumber, lapNumber);
         Lap.TimeWindow window = lap.timeWindow().orElseThrow(() -> new ResourceNotFoundException(
                 "Lap " + lapNumber + " of driver " + driverNumber + " has no start time or duration, "
                         + "so its location data cannot be located"));
 
         var locations = locationRepo.loadLocations(sessionKey, driverNumber, window.start(), window.end());
-        if (!locations.isEmpty()) {
+        if (window.isCoveredBy(locations.stream().map(Location::getDate).toList())) {
             return locations.stream().map(LocationResponse::fromEntity).toList();
         }
 

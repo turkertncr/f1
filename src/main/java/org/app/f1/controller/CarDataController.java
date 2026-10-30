@@ -21,10 +21,10 @@ public class CarDataController {
     @GetMapping
     @ResponseStatus(HttpStatus.OK)
     public List<CarDataResponse> getCarData(
-            @Positive @RequestParam int driverNumber,
             @Positive @RequestParam int sessionKey,
+            @Positive @RequestParam int driverNumber,
             @Positive @RequestParam int lapNumber
     ) {
-        return carDataService.getCarDataResponse(sessionKey, lapNumber, driverNumber);
+        return carDataService.getCarDataResponse(sessionKey, driverNumber, lapNumber);
     }
 }

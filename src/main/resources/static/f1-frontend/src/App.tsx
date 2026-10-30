@@ -13,53 +13,71 @@ interface SelectedSession {
 
 type View = 'selector' | 'results' | 'cardata';
 
+const YEARS = ['2026', '2025', '2024', '2023'];
+
+const NAV: { view: View; label: string }[] = [
+  { view: 'selector', label: 'Overview' },
+  { view: 'results', label: 'Results' },
+  { view: 'cardata', label: 'Telemetry' },
+];
+
 export default function App() {
   const [selectedSession, setSelectedSession] = useState<SelectedSession | null>(null);
   const [view, setView] = useState<View>('selector');
+  const [year, setYear] = useState<string>('2026');
 
   const handleSessionSelect = (key: string, type: string, meetingName: string, sessionName: string) => {
     setSelectedSession({ sessionKey: key, sessionType: type, meetingName, sessionName });
     setView('results');
   };
 
-  const handleBack = () => {
-    setSelectedSession(null);
-    setView('selector');
-  };
-
+  // The last picked session stays available in the nav after going back.
+  const handleBack = () => setView('selector');
   const handleOpenCarData = () => setView('cardata');
   const handleBackToResults = () => setView('results');
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 text-white font-sans selection:bg-red-600 selection:text-white overflow-hidden">
-      {/* Background decorative elements */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-40 -right-40 w-96 h-96 bg-red-600/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-red-600/5 rounded-full blur-3xl" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-gradient-radial from-red-900/5 to-transparent rounded-full" />
-      </div>
+    <div className="min-h-screen bg-page text-ink">
+      <header className="bg-surface border-b border-line">
+        <div className="max-w-[1280px] mx-auto px-4 h-14 flex items-center gap-6">
+          <button onClick={handleBack} className="flex items-center gap-2 font-bold tracking-tight cursor-pointer shrink-0">
+            <span className="w-2.5 h-2.5 rounded-[2px] bg-accent" />
+            F1 Data
+          </button>
+          <nav className="flex gap-0.5 overflow-x-auto">
+            {NAV.map(n => (
+              <button
+                key={n.view}
+                onClick={() => setView(n.view)}
+                disabled={n.view !== 'selector' && !selectedSession}
+                className={`nav-link ${view === n.view ? 'active' : ''}`}
+              >
+                {n.label}
+              </button>
+            ))}
+          </nav>
+          <div className="flex-1" />
+          {view === 'selector' && (
+            <select className="select shrink-0" value={year} onChange={(e) => setYear(e.target.value)} aria-label="Season">
+              {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+          )}
+        </div>
+      </header>
 
       <AnimatePresence mode="wait">
-        {view === 'selector' && (
-          <motion.div
-            key="selector"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
-          >
-            <MainPage onSessionSelect={handleSessionSelect} />
-          </motion.div>
-        )}
+        <motion.main
+          key={view}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+        >
+          {view === 'selector' && (
+            <MainPage year={parseInt(year)} onSessionSelect={handleSessionSelect} />
+          )}
 
-        {view === 'results' && selectedSession && (
-          <motion.div
-            key="dashboard"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
-          >
+          {view === 'results' && selectedSession && (
             <ResultDashboard
               sessionKey={selectedSession.sessionKey}
               sessionType={selectedSession.sessionType}
@@ -68,25 +86,17 @@ export default function App() {
               onBack={handleBack}
               onOpenCarData={handleOpenCarData}
             />
-          </motion.div>
-        )}
+          )}
 
-        {view === 'cardata' && selectedSession && (
-          <motion.div
-            key="cardata"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
-          >
+          {view === 'cardata' && selectedSession && (
             <CarDataDashboard
               sessionKey={selectedSession.sessionKey}
               meetingName={selectedSession.meetingName}
               sessionName={selectedSession.sessionName}
               onBack={handleBackToResults}
             />
-          </motion.div>
-        )}
+          )}
+        </motion.main>
       </AnimatePresence>
     </div>
   );

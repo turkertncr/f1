@@ -1,9 +1,10 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { motion } from 'framer-motion';
 import { X, Trash2 } from 'lucide-react';
-import { getCarData } from '../services/api';
+import { getCarData, getDelta } from '../services/api';
 import ComparativeTrackMap from './TrackDashboard';
-import type { Driver, CarData, TimedLap } from '../types';
+import type {Driver, CarData, TimedLap, Delta} from '../types';
+import { Card, CardHeader, ColorSwatch, LoadingState, Spinner } from './ui';
+import { formatLapTime } from './charts/scale';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 export interface ComparisonEntry {
@@ -20,6 +21,8 @@ interface Props {
     onClearAll: () => void;
     onColorChange: (selectionId: string, newColor: string) => void;
     readOnly?: boolean;
+    /** Lets colors be changed even when readOnly hides remove / clear. Defaults to !readOnly. */
+    allowColorChange?: boolean;
 }
 
 interface EntryCarData {
@@ -27,7 +30,7 @@ interface EntryCarData {
     loading: boolean;
 }
 
-// ── Telemetry Chart (moved from CarDataDashboard) ────────────────────────────
+// ── Telemetry Chart ──────────────────────────────────────────────────────────
 interface Series {
     id: string;
     data: number[];
@@ -45,9 +48,12 @@ interface ChartProps {
     height?: number;
     hoveredPct?: number | null;
     onHover?: (pct: number | null) => void;
+    sub?: string;
+    /** Formats values in the tooltip and axis labels. Defaults to whole numbers. */
+    format?: (v: number) => string;
 }
 
-function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, height, hoveredPct, onHover }: ChartProps) {
+function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, height, hoveredPct, onHover, sub, format }: ChartProps) {
     if (series.length === 0 || series.every(s => s.data.length === 0)) return null;
 
     let globalMin = min;
@@ -73,33 +79,23 @@ function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, h
     const renderedH = isBool ? 48 : (height ?? 160);
     const H = isBool ? 60 : renderedH + 20;
     const pad = 8;
+    const unitText = unit ? ` ${unit}` : '';
+    const fmt = format ?? ((v: number) => v.toFixed(0));
 
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col gap-2 p-4 md:p-5 bg-neutral-900/40 backdrop-blur-2xl rounded-3xl border border-neutral-800/60 shadow-2xl relative overflow-hidden group transition-all duration-500 hover:border-neutral-700/80"
-        >
-            <div className="absolute top-0 left-0 w-1/2 h-full opacity-[0.02] pointer-events-none bg-gradient-to-r from-white to-transparent" />
-            <div className="flex items-center justify-between relative z-10">
-                <span className="text-[11px] font-black uppercase tracking-widest text-neutral-400 drop-shadow-sm flex items-center gap-2.5">
-                    {label}
-                </span>
-                <span className="font-mono text-xl font-black drop-shadow-md tracking-tight text-neutral-500">
-                    {unit}
-                </span>
-            </div>
+        <Card>
+            <CardHeader title={label} sub={sub} />
 
-            <div className="relative bg-neutral-950/80 rounded-2xl overflow-hidden border border-neutral-800/80 shadow-inner mt-2">
+            <div className="relative border-l border-b border-baseline">
                 {!isBool && (
-                    <div className="absolute inset-0 flex flex-col justify-between py-[8px] pointer-events-none opacity-20">
-                        <div className="w-full h-px border-t border-dashed border-neutral-600" />
-                        <div className="w-full h-px border-t border-dashed border-neutral-600" />
-                        <div className="w-full h-px border-t border-dashed border-neutral-600" />
+                    <div className="absolute inset-0 flex flex-col justify-between py-[8px] pointer-events-none">
+                        <div className="w-full h-px bg-grid" />
+                        <div className="w-full h-px bg-grid" />
+                        <div className="w-full h-px bg-grid" />
                     </div>
                 )}
 
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full drop-shadow-xl overflow-visible" style={{ height: renderedH }} preserveAspectRatio="none">
+                <svg viewBox={`0 0 ${W} ${H}`} className="relative block w-full overflow-visible" style={{ height: renderedH }} preserveAspectRatio="none">
                     {series.map(s => {
                         if (s.data.length === 0) return null;
                         const pts = s.data.map((v, i) => {
@@ -117,8 +113,6 @@ function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, h
                                 vectorEffect="non-scaling-stroke"
                                 strokeLinejoin="round"
                                 strokeLinecap="round"
-                                className="drop-shadow-md"
-                                style={{ filter: `drop-shadow(0px 4px 6px ${s.color}60)` }}
                             />
                         );
                     })}
@@ -129,9 +123,9 @@ function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, h
                             y1={0}
                             x2={pad + hoveredPct * (W - pad * 2)}
                             y2={H}
-                            stroke="#737373"
-                            strokeDasharray="3 3"
+                            stroke="var(--baseline)"
                             strokeWidth="1"
+                            vectorEffect="non-scaling-stroke"
                         />
                     )}
                 </svg>
@@ -146,13 +140,13 @@ function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, h
                     return (
                         <div
                             key={s.id}
-                            className="absolute z-10 pointer-events-none w-2 h-2 rounded-full border-2 bg-white"
+                            className="absolute z-10 pointer-events-none w-2.5 h-2.5 rounded-full"
                             style={{
                                 left: `${xPct}%`,
                                 top: `${yPct}%`,
                                 transform: 'translate(-50%, -50%)',
-                                borderColor: s.color,
-                                boxShadow: `0 0 6px ${s.color}80`,
+                                backgroundColor: s.color,
+                                boxShadow: '0 0 0 2px var(--surface)',
                             }}
                         />
                     );
@@ -172,45 +166,37 @@ function TelemetryChart({ series, label, unit = '', min, max, boolean: isBool, h
 
                 {hoveredPct != null && (
                     <div
-                        className="absolute pointer-events-none z-30 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl flex flex-col overflow-hidden"
+                        className="tooltip"
                         style={{
                             left: `${hoveredPct * 100}%`,
                             top: '50%',
-                            transform: `translate(${hoveredPct > 0.8 ? '-110%' : '15%'}, -50%)`
+                            transform: `translate(${hoveredPct > 0.8 ? 'calc(-100% - 14px)' : '14px'}, -50%)`
                         }}
                     >
-                        <div className="bg-neutral-700/50 px-2 py-0.5 border-b border-neutral-700 flex justify-between">
-                            <span className="text-[9px] font-bold text-neutral-300">{(hoveredPct * 100).toFixed(1)}% Lap</span>
-                        </div>
-                        <div className="px-2 py-1.5 flex flex-col gap-1.5">
-                            {series.map(s => {
-                                if (s.data.length === 0) return null;
-                                const idx = Math.round(hoveredPct * (s.data.length - 1));
-                                const val = s.data[idx];
-                                return (
-                                    <div key={s.id} className="flex items-center gap-2 justify-between">
-                                        <div className="flex items-center gap-1.5">
-                                            <div className="w-1.5 h-1.5 rounded-full shadow-sm" style={{ backgroundColor: s.color }} />
-                                            <span className="text-[10px] text-neutral-400 font-bold">{s.label}</span>
-                                        </div>
-                                        <span className="text-xs font-mono font-bold text-white">
-                                            {isBool ? (val ? 'ON' : 'OFF') : (val != null ? val.toFixed(1) : '')}{unit}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </div>
+                        <div className="tip-head">{(hoveredPct * 100).toFixed(1)}% of lap</div>
+                        {series.map(s => {
+                            if (s.data.length === 0) return null;
+                            const idx = Math.round(hoveredPct * (s.data.length - 1));
+                            const val = s.data[idx];
+                            return (
+                                <div key={s.id} className="tip-row">
+                                    <i style={{ backgroundColor: s.color }} />
+                                    <span>{s.label}</span>
+                                    <b>{isBool ? (val ? 'On' : 'Off') : (val != null ? `${fmt(val)}${unitText}` : '')}</b>
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
 
                 {!isBool && (
-                    <div className="absolute inset-y-0 left-0 flex flex-col justify-between py-1.5 pl-2.5 pointer-events-none z-10">
-                        <span className="text-[10px] text-neutral-300 font-mono font-bold bg-neutral-900/60 px-1.5 rounded backdrop-blur-sm border border-neutral-800/80">{hi}{unit}</span>
-                        <span className="text-[10px] text-neutral-300 font-mono font-bold bg-neutral-900/60 px-1.5 rounded backdrop-blur-sm border border-neutral-800/80">{lo}{unit}</span>
+                    <div className="absolute inset-y-0 left-0 flex flex-col justify-between py-0.5 pl-2 pointer-events-none z-10 text-[11px] text-ink-3 tabular-nums">
+                        <span>{format ? format(hi) : hi}{unitText}</span>
+                        <span>{format ? format(lo) : lo}{unitText}</span>
                     </div>
                 )}
             </div>
-        </motion.div>
+        </Card>
     );
 }
 
@@ -228,72 +214,57 @@ function SectorTimesTable({ entries }: { entries: ComparisonEntry[] }) {
     const durations = entries.map(e => e.lap.duration);
     const bestTotal = durations.length > 0 ? Math.min(...durations) : null;
 
-    const formatTime = (dur: number) => {
-        const m = Math.floor(dur / 60);
-        const s = (dur % 60).toFixed(3).padStart(6, '0');
-        return `${m}:${s}`;
-    };
-
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-neutral-900/40 backdrop-blur-2xl rounded-3xl border border-neutral-800/60 shadow-2xl overflow-hidden"
-        >
-            <div className="px-5 py-4">
-                <span className="text-[11px] font-black uppercase tracking-widest text-neutral-400">Sector Times</span>
-            </div>
+        <Card>
+            <CardHeader title="Sector times" sub="Purple marks the best time in each column" />
             <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="data-table">
                     <thead>
-                        <tr className="border-t border-neutral-800/60">
-                            <th className="px-5 py-3 text-left text-[10px] font-black uppercase tracking-widest text-neutral-500">Driver</th>
-                            <th className="px-4 py-3 text-center text-[10px] font-black uppercase tracking-widest text-neutral-500">Lap</th>
+                        <tr>
+                            <th>Driver</th>
+                            <th className="num">Lap</th>
                             {Array.from({ length: sectorCount }).map((_, i) => (
-                                <th key={i} className="px-4 py-3 text-center text-[10px] font-black uppercase tracking-widest text-neutral-500">S{i + 1}</th>
+                                <th key={i} className="num">S{i + 1}</th>
                             ))}
-                            <th className="px-4 py-3 text-center text-[10px] font-black uppercase tracking-widest text-neutral-500">Total</th>
+                            <th className="num">Total</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {entries.map((entry, idx) => (
-                            <tr key={`${entry.selectionId}-${entry.lap.lap_number}`} className={`border-t border-neutral-800/40 ${idx % 2 === 0 ? 'bg-neutral-900/20' : ''}`}>
-                                <td className="px-5 py-3">
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-                                        <span className="font-bold text-white text-sm">{entry.driver.name_acronym}</span>
-                                    </div>
+                        {entries.map(entry => (
+                            <tr key={`${entry.selectionId}-${entry.lap.lap_number}`}>
+                                <td>
+                                    <span className="inline-block w-2 h-2 rounded-full mr-2.5" style={{ backgroundColor: entry.color }} />
+                                    <span className="font-medium">{entry.driver.name_acronym}</span>
                                 </td>
-                                <td className="px-4 py-3 text-center font-mono font-bold text-neutral-300 text-sm">{entry.lap.lap_number}</td>
+                                <td className="num text-ink-3">{entry.lap.lap_number}</td>
                                 {Array.from({ length: sectorCount }).map((_, i) => {
                                     const sec = entry.lap.sectors?.[i];
                                     const isBest = sec != null && sec > 0 && bestSectors[i] != null && Math.abs(sec - bestSectors[i]!) < 0.0005;
                                     return (
-                                        <td key={i} className="px-4 py-3 text-center">
-                                            <span className={`font-mono font-bold text-sm ${isBest ? 'text-purple-400' : 'text-neutral-300'}`}>
-                                                {sec != null && sec > 0 ? sec.toFixed(3) : '---'}
-                                            </span>
+                                        <td key={i} className={`num ${isBest ? 'text-fastest font-semibold' : ''}`}>
+                                            {sec != null && sec > 0 ? sec.toFixed(3) : '–'}
                                         </td>
                                     );
                                 })}
-                                <td className="px-4 py-3 text-center">
-                                    <span className={`font-mono font-bold text-sm ${bestTotal != null && Math.abs(entry.lap.duration - bestTotal) < 0.0005 ? 'text-purple-400' : 'text-neutral-300'}`}>
-                                        {formatTime(entry.lap.duration)}
-                                    </span>
+                                <td className={`num ${bestTotal != null && Math.abs(entry.lap.duration - bestTotal) < 0.0005 ? 'text-fastest font-semibold' : ''}`}>
+                                    {formatLapTime(entry.lap.duration)}
                                 </td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
             </div>
-        </motion.div>
+        </Card>
     );
 }
 
 // ── Main Comparison Panel ────────────────────────────────────────────────────
-export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, onClearAll, onColorChange, readOnly = false }: Props) {
+export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, onClearAll, onColorChange, readOnly = false, allowColorChange }: Props) {
+    const canChangeColor = allowColorChange ?? !readOnly;
     const [dataMap, setDataMap] = useState<Record<string, EntryCarData>>({});
     const [hoveredPct, setHoveredPct] = useState<number | null>(null);
+    // data is null when the request for that key failed
+    const [delta, setDelta] = useState<{ key: string; data: Delta | null } | null>(null);
     const fetchedKeys = useRef<Set<string>>(new Set());
     const controllersRef = useRef<Map<string, AbortController>>(new Map());
 
@@ -353,6 +324,27 @@ export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, on
         });
     }, [entries, sessionKey]);
 
+    // One delta request covers every selected lap; the first entry is the reference.
+    // Keyed on driver/lap only, so color changes don't refetch.
+    const deltaKey = useMemo(
+        () => entries.map(e => `${e.driver.driver_number}-${e.lap.lap_number}`).join(','),
+        [entries]
+    );
+
+    useEffect(() => {
+        if (!deltaKey.includes(',')) return; // need at least two laps
+        const pairs = deltaKey.split(',').map(p => p.split('-').map(Number));
+        const controller = new AbortController();
+
+        getDelta(parseInt(sessionKey), pairs.map(p => p[0]), pairs.map(p => p[1]), controller.signal)
+            .then(data => setDelta({ key: `${sessionKey}:${deltaKey}`, data }))
+            .catch(() => { if (!controller.signal.aborted) setDelta({ key: `${sessionKey}:${deltaKey}`, data: null }); });
+
+        return () => controller.abort();
+    }, [deltaKey, sessionKey]);
+
+    const deltaLoading = deltaKey.includes(',') && delta?.key !== `${sessionKey}:${deltaKey}`;
+
     // Derive chart series
     const validEntries = useMemo(() => {
         return entries.filter(e => {
@@ -362,6 +354,35 @@ export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, on
     }, [entries, dataMap]);
 
     const makeLabel = useCallback((e: ComparisonEntry) => `${e.driver.name_acronym} L${e.lap.lap_number}`, []);
+
+    const deltaSeries = useMemo<Series[]>(() => {
+        // Ignore a response that belongs to an older selection
+        if (!delta?.data || delta.key !== `${sessionKey}:${deltaKey}`) return [];
+        const { reference, comparisons } = delta.data;
+        const find = (driver: number, lap: number) =>
+            entries.find(e => e.driver.driver_number === driver && e.lap.lap_number === lap);
+
+        const out: Series[] = [];
+        const ref = find(reference.driver_number, reference.lap_number);
+        const len = Math.max(0, ...comparisons.map(c => c.deltas.length));
+        if (ref && len > 0) {
+            out.push({ id: 'delta-ref', color: ref.color, label: `${makeLabel(ref)} (ref)`, data: new Array(len).fill(0) });
+        }
+        comparisons.forEach(c => {
+            const e = find(c.driver_number, c.lap_number);
+            if (!e) return;
+            out.push({ id: `${e.selectionId}-${e.lap.lap_number}`, color: e.color, label: makeLabel(e), data: c.deltas });
+        });
+        return out;
+    }, [delta, deltaKey, sessionKey, entries, makeLabel]);
+
+    // Symmetric range around zero, rounded up to the next 0.5 s
+    const deltaRange = useMemo(() => {
+        const maxAbs = Math.max(0, ...deltaSeries.flatMap(s => s.data.map(Math.abs)));
+        return Math.max(0.5, Math.ceil(maxAbs * 2) / 2);
+    }, [deltaSeries]);
+
+    const deltaRef = deltaSeries.find(s => s.id === 'delta-ref');
 
     const speedSeries = useMemo(() => validEntries.map(e => ({
         id: `${e.selectionId}-${e.lap.lap_number}`, color: e.color, label: makeLabel(e),
@@ -392,113 +413,89 @@ export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, on
     const isLoading = entries.some(e => {
         const key = `${e.selectionId}-${e.lap.lap_number}`;
         return dataMap[key]?.loading;
-    });
+    }) || deltaLoading;
 
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-            className="mt-8 flex flex-col gap-6"
-        >
+        <div className="flex flex-col gap-4">
             {/* Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <div className="inline-flex items-center gap-2 bg-purple-600/10 border border-purple-600/20 rounded-full px-3 py-1">
-                        <span className="text-purple-400 font-bold tracking-wider text-xs uppercase">Comparison Analysis</span>
-                    </div>
-                    {isLoading && (
-                        <div className="w-4 h-4 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-                    )}
+                    <h2 className="text-[18px] font-semibold tracking-tight">Lap comparison</h2>
+                    {isLoading && <Spinner />}
                 </div>
                 {!readOnly && (
-                    <button
-                        onClick={onClearAll}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-neutral-700 bg-neutral-900 text-neutral-400 hover:text-red-400 hover:border-red-500/30 transition-colors text-xs font-bold uppercase tracking-widest"
-                    >
-                        <Trash2 className="w-3 h-3" /> Clear All
+                    <button onClick={onClearAll} className="btn btn-sm">
+                        <Trash2 className="w-3.5 h-3.5" /> Clear all
                     </button>
                 )}
             </div>
 
             {/* Selected lap tags */}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
                 {entries.map(entry => (
-                    <motion.div
-                        key={`${entry.selectionId}-${entry.lap.lap_number}`}
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.9 }}
-                        className="flex items-center gap-2 bg-neutral-900/60 border border-neutral-800 rounded-full px-3 py-1.5 group"
-                    >
-                        {readOnly ? (
-                            <div className="flex items-center justify-center w-3.5 h-3.5 shrink-0 rounded-full ring-1 ring-white/10">
-                                <div className="w-full h-full rounded-full" style={{ backgroundColor: entry.color }} />
-                            </div>
-                        ) : (
-                            <label className="cursor-pointer relative flex items-center justify-center w-3.5 h-3.5 shrink-0 rounded-full ring-1 ring-white/10 hover:ring-white/30 transition-all" title="Change color">
-                                <div className="w-full h-full rounded-full" style={{ backgroundColor: entry.color }} />
-                                <input
-                                    type="color"
-                                    value={entry.color}
-                                    onChange={e => onColorChange(entry.selectionId, e.target.value)}
-                                    className="absolute opacity-0 w-full h-full cursor-pointer"
-                                />
-                            </label>
-                        )}
-                        <span className="text-xs font-bold text-white">{entry.driver.name_acronym}</span>
-                        <span className="text-xs font-mono text-neutral-400">L{entry.lap.lap_number}</span>
+                    <div key={`${entry.selectionId}-${entry.lap.lap_number}`} className="chip">
+                        <ColorSwatch
+                            color={entry.color}
+                            onChange={canChangeColor ? (c => onColorChange(entry.selectionId, c)) : undefined}
+                        />
+                        <span className="font-medium">{entry.driver.name_acronym}</span>
+                        <span className="text-ink-3 tabular-nums">Lap {entry.lap.lap_number}</span>
                         {!readOnly && (
                             <button
                                 onClick={() => onRemoveEntry(entry.selectionId, entry.lap.lap_number)}
-                                className="ml-0.5 p-0.5 text-neutral-600 hover:text-red-400 transition-colors"
+                                aria-label="Remove lap"
+                                className="p-0.5 text-ink-3 hover:text-ink cursor-pointer"
                             >
                                 <X className="w-3 h-3" />
                             </button>
                         )}
-                    </motion.div>
+                    </div>
                 ))}
             </div>
 
-            {/* Sector Times + Track Map + Telemetry */}
-            <div className="flex flex-col gap-6">
-                {/* Sector Times (left) + Track Map (right), above the charts */}
-                <div className="flex flex-col lg:flex-row gap-6 lg:items-start">
-                    <div className="flex-1 min-w-0">
-                        <SectorTimesTable entries={entries} />
-                    </div>
-                    <div className="w-full lg:w-1/2 xl:w-5/12 bg-neutral-900/40 border border-neutral-800 rounded-3xl p-6 relative flex flex-col min-h-[100px]">
-                        <div className="flex items-center gap-2 mb-4">
-                            <span className="text-xs font-black uppercase tracking-widest text-neutral-400 drop-shadow-sm flex items-center gap-2">
-                                Speed Dominance Map
-                            </span>
-                        </div>
-                        <div className="flex-1 w-full h-full min-h-[180px] max-h-[330px] relative flex items-center justify-center bg-neutral-950/50 rounded-2xl border border-neutral-800/50 shadow-inner p-4">
-                            {validEntries.length > 0 ? (
-                                <ComparativeTrackMap
-                                    sessionKey={parseInt(sessionKey)}
-                                    baseDriverNumber={validEntries[0].driver.driver_number}
-                                    baseLapNumber={validEntries[0].lap.lap_number}
-                                    driversData={driversForMap}
-                                />
-                            ) : (
-                                <div className="flex flex-col items-center justify-center gap-2">
-                                    <div className="w-5 h-5 border-2 border-neutral-500 border-t-transparent rounded-full animate-spin" />
-                                    <span className="text-neutral-600 text-xs font-bold uppercase tracking-widest text-center">Loading telemetry data…</span>
-                                </div>
-                            )}
-                        </div>
-                    </div>
+            {/* Sector Times (left) + Track Map (right), above the charts */}
+            <div className="flex flex-col lg:flex-row gap-4 lg:items-start">
+                <div className="flex-1 min-w-0">
+                    <SectorTimesTable entries={entries} />
                 </div>
-
-                {/* Telemetry Charts */}
-                <div className="w-full max-w-5xl mx-auto flex flex-col gap-5">
-                    <TelemetryChart series={speedSeries} label="Speed" min={0} max={380} height={480} hoveredPct={hoveredPct} onHover={setHoveredPct} />
-                    <TelemetryChart series={throttleSeries} label="Throttle" min={0} max={100} hoveredPct={hoveredPct} onHover={setHoveredPct} />
-                    <TelemetryChart series={gearSeries} label="Gear" min={0} max={8} hoveredPct={hoveredPct} onHover={setHoveredPct} />
-                    <TelemetryChart series={brakeSeries} label="Brake" min={0} max={1} boolean hoveredPct={hoveredPct} onHover={setHoveredPct} />
-                </div>
+                <Card className="w-full lg:w-1/2 xl:w-5/12">
+                    <CardHeader title="Speed dominance" sub="Track colored by the fastest selected lap at each point" />
+                    <div className="h-[300px] flex items-center justify-center">
+                        {validEntries.length > 0 ? (
+                            <ComparativeTrackMap
+                                sessionKey={parseInt(sessionKey)}
+                                baseDriverNumber={validEntries[0].driver.driver_number}
+                                baseLapNumber={validEntries[0].lap.lap_number}
+                                driversData={driversForMap}
+                            />
+                        ) : (
+                            <LoadingState label="Loading telemetry…" className="" />
+                        )}
+                    </div>
+                </Card>
             </div>
-        </motion.div>
+
+            {/* Telemetry Charts */}
+            <div className="flex flex-col gap-4">
+                <TelemetryChart series={speedSeries} label="Speed" unit="km/h" min={0} max={380} height={360} hoveredPct={hoveredPct} onHover={setHoveredPct} />
+                {entries.length > 1 && (
+                    <TelemetryChart
+                        series={deltaSeries}
+                        label="Delta"
+                        sub={deltaRef ? `Gap to ${deltaRef.label.replace(' (ref)', '')} — above zero is slower` : undefined}
+                        unit="s"
+                        min={-deltaRange}
+                        max={deltaRange}
+                        height={240}
+                        format={v => `${v > 0 ? '+' : ''}${v.toFixed(3)}`}
+                        hoveredPct={hoveredPct}
+                        onHover={setHoveredPct}
+                    />
+                )}
+                <TelemetryChart series={throttleSeries} label="Throttle" unit="%" min={0} max={100} hoveredPct={hoveredPct} onHover={setHoveredPct} />
+                <TelemetryChart series={gearSeries} label="Gear" min={0} max={8} hoveredPct={hoveredPct} onHover={setHoveredPct} />
+                <TelemetryChart series={brakeSeries} label="Brake" min={0} max={1} boolean hoveredPct={hoveredPct} onHover={setHoveredPct} />
+            </div>
+        </div>
     );
 }

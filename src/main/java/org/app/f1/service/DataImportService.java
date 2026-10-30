@@ -173,4 +173,20 @@ public class DataImportService {
         });
     }
 
+    public void saveAllDriverStandings(List<DriverStandings> list) {
+        String sql = """                                                                  
+              insert into driver_standings (meeting_key, session_key, driver_number,    
+                  start_position, current_position, start_points, current_points)       
+              values (?, ?, ?, ?, ?, ?, ?)                                              
+              on conflict (session_key, driver_number) do nothing""";
+        genericRepo.batchInsertIgnore(sql, list, (ps, s) -> {
+            ps.setObject(1, s.getMeetingKey());
+            ps.setObject(2, s.getSessionKey());
+            ps.setObject(3, s.getDriverNumber());
+            ps.setObject(4, s.getStartPosition());
+            ps.setObject(5, s.getCurrentPosition());
+            ps.setObject(6, s.getStartPoints());
+            ps.setObject(7, s.getCurrentPoints());
+        });
+    }
 }

@@ -18,7 +18,7 @@ public class StintController {
     private final StintService stintService;
 
     @GetMapping
-    public List<StintResponse> findStints(@Positive @RequestParam int driverNumber, @Positive @RequestParam int sessionKey) {
-        return stintService.findStintsByDriverNumber(driverNumber, sessionKey);
+    public List<StintResponse> findStints(@Positive @RequestParam int sessionKey, @Positive @RequestParam int driverNumber) {
+        return stintService.findStints(sessionKey, driverNumber);
     }
 }

@@ -3,8 +3,10 @@ package org.app.f1.repositories;
 import org.app.f1.entities.Session;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
@@ -18,8 +20,29 @@ public interface SessionRepo extends JpaRepository<Session, Long> {
     @EntityGraph(attributePaths = {"meeting"})
     Optional<Session> findBySessionKey(int sessionKey);
 
-    Optional<Session>
-    findFirstByMeeting_YearAndDateEndLessThanEqualOrderByDateEndDesc(int year, Instant now);
+    Optional<Session> findFirstByMeeting_YearAndDateEndLessThanEqualOrderByDateEndDesc(int year, Instant now);
+
+    List<Session> findAllByMeeting_Year(int meetingYear);
+
+    @Query("""
+            SELECT COUNT(m) FROM Meeting m
+            WHERE m.year = :year
+              AND NOT EXISTS (SELECT 1 FROM Session s WHERE s.meeting = m)""")
+    long countMeetingsWithoutSessions(@Param("year") int year);
+
+    @Query("""
+            SELECT s FROM Session s JOIN FETCH s.meeting m
+            WHERE m.year = :year
+              AND s.type = org.app.f1.entities.SessionType.Race
+              AND s.sessionName = 'Race'
+              AND s.dateEnd < :now
+            ORDER BY s.dateStart""")
+    List<Session> findFinishedRacesByYear(@Param("year") int year, @Param("now") Instant now);
+
+    @Transactional
+    @Modifying
+    @Query("UPDATE Session s SET s.lapsLoadedAt = :loadedAt WHERE s.sessionKey = :sessionKey")
+    void markLapsLoaded(@Param("sessionKey") int sessionKey, @Param("loadedAt") Instant loadedAt);
 
     default Optional<Session> findLastSessionKeyByYear(int year) {
         return findFirstByMeeting_YearAndDateEndLessThanEqualOrderByDateEndDesc(year, Instant.now());

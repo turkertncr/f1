@@ -1,5 +1,19 @@
 import axios from 'axios';
-import type { Meeting, Session, Result, Driver, Stint, CarData, Lap, Location, Pace, DriverStanding, TeamStanding } from '../types';
+import type {
+  Meeting,
+  Session,
+  Result,
+  Driver,
+  Stint,
+  CarData,
+  Lap,
+  Location,
+  Pace,
+  DriverStanding,
+  TeamStanding,
+  DriverProgressionRound,
+  Delta
+} from '../types';
 
 // Backend API URL
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
@@ -103,3 +117,25 @@ export const getTeamStandings = async (year: number, signal?: AbortSignal): Prom
   return response.data;
 };
 
+
+/**
+ * Fetch cumulative driver points after each Grand Prix of a season (title fight chart)
+ */
+export const getDriverProgression = async (year: number, signal?: AbortSignal): Promise<DriverProgressionRound[]> => {
+  const response = await backendApi.get<DriverProgressionRound[]>(`/standings/drivers/progression?year=${year}`, { signal });
+  return response.data;
+};
+
+export const getDelta = async (sessionKey: number, driverNumbers: number[], lapNumbers: number[], signal?: AbortSignal): Promise<Delta> => {
+  const params = new URLSearchParams();
+
+  params.append("sessionKey", sessionKey.toString());
+
+  driverNumbers.forEach(num => params.append("driverNumbers", num.toString()));
+  lapNumbers.forEach(num => params.append("lapNumbers", num.toString()));
+
+  const endpoint = `/laps/delta?${params.toString()}`;
+
+  const response = await backendApi.get<Delta>(endpoint, { signal });
+  return response.data;
+}

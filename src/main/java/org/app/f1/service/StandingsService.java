@@ -2,14 +2,8 @@ package org.app.f1.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.app.f1.dto.response.DriverStandingsResponse;
-import org.app.f1.dto.response.TeamStandingsResponse;
-import org.app.f1.entities.Driver;
-import org.app.f1.entities.DriverEntry;
-import org.app.f1.entities.DriverStandings;
-import org.app.f1.entities.Standings;
-import org.app.f1.entities.Team;
-import org.app.f1.entities.TeamStandings;
+import org.app.f1.dto.response.*;
+import org.app.f1.entities.*;
 import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.repositories.DriverEntryRepo;
 import org.app.f1.repositories.DriverStandingsRepo;
@@ -21,10 +15,8 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -34,6 +26,7 @@ import java.util.stream.Collectors;
 public class StandingsService {
 
     private final SessionService sessionService;
+    private final DataImportService dataImportService;
     private final TeamStandingsRepo teamStandingsRepo;
 
     private final OpenF1Client openF1Client;
@@ -81,6 +74,70 @@ public class StandingsService {
         return standings.stream()
                 .map(std -> DriverStandingsResponse.fromEntity(std, resolvedDrivers.get(std.getDriverNumber())))
                 .toList();
+    }
+
+    private Map<Integer, List<DriverStandings>> loadRaceStandings(List<Integer> raceKeys) {
+        int min = Collections.min(raceKeys);
+        int max = Collections.max(raceKeys);
+
+        Map<Integer, List<DriverStandings>> bySession = getStandingsBetween(min, max);
+        Set<Integer> missing = raceKeys.stream()
+                .filter(k -> !bySession.containsKey(k))
+                .collect(Collectors.toSet());
+        if (missing.isEmpty()) {
+            return bySession;
+        }
+
+        List<DriverStandings> fetched = openF1Client.getDriversStandingsByRange(min, max).stream()
+                .filter(s -> missing.contains(s.getSessionKey()))
+                .distinct()
+                .toList();
+        dataImportService.saveAllDriverStandings(fetched);
+
+        return getStandingsBetween(min, max);
+    }
+
+    public Map<Integer, List<DriverStandings>> getStandingsBetween(int minSessionKey, int maxSessionKey) {
+        var standings = driverStandingsRepo.findBySessionKeyBetween(minSessionKey, maxSessionKey);
+        var map = new HashMap<Integer, List<DriverStandings>>();
+
+        standings.forEach(
+                std -> map.computeIfAbsent(std.getSessionKey(), k -> new ArrayList<>()).add(std)
+        );
+        return map;
+    }
+
+    @Cacheable(value = "title_progression", key = "#year", sync = true)
+    public List<ProgressionResponse> getTitleProgression(int year) {
+        List<Session> sessions = sessionService.getRaceSessionsByYear(year);
+        Map<Integer, Driver> driverMap = new HashMap<>(getDriverMap(year));
+
+        var raceStandings = loadRaceStandings(sessions.stream().map(Session::getSessionKey).toList());
+
+        List<ProgressionResponse> responses = new ArrayList<>(sessions.size());
+        for (int i = 0; i < sessions.size(); i++) {
+            var session = sessions.get(i);
+            int sessionKey = session.getSessionKey();
+
+            List<DriverStandings> standings = raceStandings.get(sessionKey);
+            if (standings == null || standings.isEmpty()) {
+                // fails for not held sessions (e.g. 2026 Saudi GP)
+                // so skip them
+                continue;
+            }
+
+            if (standings.stream().anyMatch(s ->
+                    !driverMap.containsKey(s.getDriverNumber()))) {
+                driverMap.putAll(warmDriversAndReloadDrivers(sessionKey, year));
+            }
+
+            List<DriverStandingsResponse> drivers = standings.stream()
+                    .map(s -> DriverStandingsResponse.fromEntity(s, driverMap.get(s.getDriverNumber())))
+                    .toList();
+
+            responses.add(ProgressionResponse.fromEntity(i + 1, session, drivers));
+        }
+        return responses;
     }
 
     private <T extends Standings> List<T> loadStandings(StandingsRepo<T> repo, int sessionKey, String label, Supplier<List<T>> fetch) {

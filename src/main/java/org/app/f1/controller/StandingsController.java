@@ -1,6 +1,7 @@
 package org.app.f1.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.app.f1.dto.response.ProgressionResponse;
 import org.app.f1.service.StandingsService;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,6 +19,13 @@ public class StandingsController {
             @RequestParam int year
     ) {
         return standingsService.getDriverStandings(year);
+    }
+
+    @GetMapping("/drivers/progression")
+    public List<ProgressionResponse> getTitleProgression(
+            @RequestParam int year
+    ) {
+        return standingsService.getTitleProgression(year);
     }
 
     @GetMapping("/teams")

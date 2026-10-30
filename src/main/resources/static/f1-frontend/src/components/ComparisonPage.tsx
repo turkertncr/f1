@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
-import { motion } from 'framer-motion';
 import ComparisonPanel from './ComparisonPanel';
 import type { ComparisonEntry } from './ComparisonPanel';
+import { Spinner } from './ui';
 
 /**
  * Standalone page for the Comparison Panel.
@@ -52,31 +52,23 @@ export default function ComparisonPage() {
 
     if (!ready || !sessionKey) {
         return (
-            <div className="min-h-screen bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 text-white flex items-center justify-center">
-                <div className="fixed inset-0 pointer-events-none overflow-hidden">
-                    <div className="absolute -top-40 -right-40 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl" />
-                    <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-purple-600/5 rounded-full blur-3xl" />
-                </div>
-                <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="flex flex-col items-center gap-4 relative z-10"
-                >
-                    <div className="w-8 h-8 border-3 border-purple-500 border-t-transparent rounded-full animate-spin" />
-                    <span className="text-neutral-400 text-sm font-bold uppercase tracking-widest">Waiting for comparison data…</span>
-                    <span className="text-neutral-600 text-xs">Select laps from the telemetry dashboard</span>
-                </motion.div>
+            <div className="min-h-screen bg-page text-ink flex flex-col items-center justify-center gap-2 px-4 text-center">
+                <div className="flex items-center gap-2 text-ink-2"><Spinner /> Waiting for comparison data…</div>
+                <span className="text-ink-3 text-xs">Select laps on the telemetry page in the other tab</span>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 text-white font-sans selection:bg-purple-600 selection:text-white">
-            <div className="fixed inset-0 pointer-events-none overflow-hidden">
-                <div className="absolute -top-40 -right-40 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl" />
-                <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-purple-600/5 rounded-full blur-3xl" />
-            </div>
-            <div className="relative z-10 p-4 md:p-8 max-w-[1600px] mx-auto">
+        <div className="min-h-screen bg-page text-ink">
+            <header className="bg-surface border-b border-line">
+                <div className="max-w-[1600px] mx-auto px-4 h-14 flex items-center gap-2 font-bold tracking-tight">
+                    <span className="w-2.5 h-2.5 rounded-[2px] bg-accent" />
+                    F1 Data
+                    <span className="font-normal text-ink-3 ml-2">Lap comparison</span>
+                </div>
+            </header>
+            <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
                 {entries.length > 0 ? (
                     <ComparisonPanel
                         sessionKey={sessionKey}
@@ -86,14 +78,10 @@ export default function ComparisonPage() {
                         onColorChange={handleColorChange}
                     />
                 ) : (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className="flex flex-col items-center justify-center min-h-[60vh] gap-4"
-                    >
-                        <span className="text-neutral-500 text-sm font-bold uppercase tracking-widest">No laps selected</span>
-                        <span className="text-neutral-600 text-xs">Click laps on the telemetry dashboard to compare</span>
-                    </motion.div>
+                    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-1 text-center">
+                        <span className="text-ink-2">No laps selected</span>
+                        <span className="text-ink-3 text-xs">Click laps on the telemetry page to compare them here</span>
+                    </div>
                 )}
             </div>
         </div>

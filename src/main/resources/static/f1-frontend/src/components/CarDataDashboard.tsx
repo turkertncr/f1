@@ -1,11 +1,15 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Activity, Zap, ChevronDown, Plus, X, BarChart3, Maximize2, Contrast } from 'lucide-react';
+import { ChevronDown, Plus, X, BarChart3, Maximize2, Contrast, Zap } from 'lucide-react';
 import { getDrivers, getLaps, getPace, getDriverStints } from '../services/api';
 import ComparisonPanel from './ComparisonPanel';
 import type { ComparisonEntry } from './ComparisonPanel';
 import type { Driver, Lap, Pace, Stint, TimedLap } from '../types';
 import { hasLapTime } from '../types';
+import { Card, CardHeader, ColorSwatch, LoadingState, PageHeader, Spinner } from './ui';
+import BarChart from './charts/BarChart';
+import { formatLapTime, niceTicks } from './charts/scale';
+import { useElementWidth } from '../hooks/useElementWidth';
 import softTyre from '../../assets/SOFT.svg';
 import mediumTyre from '../../assets/MEDIUM.svg';
 import hardTyre from '../../assets/HARD.svg';
@@ -49,8 +53,24 @@ interface LapTimeChartProps {
     totalSelected: number;
 }
 
+interface HoveredLap {
+    x: number;
+    y: number;
+    color: string;
+    name: string;
+    lap: number;
+    time: number;
+    pit: boolean;
+    selected: boolean;
+}
+
+const LAP_CHART_H = 360;
+const LAP_M = { t: 12, r: 16, b: 28, l: 64 };
+
 function LapTimeChart({ series, selectedLaps, onToggleLap, totalSelected }: LapTimeChartProps) {
     const [hideOutliers, setHideOutliers] = useState(false);
+    const [hovered, setHovered] = useState<HoveredLap | null>(null);
+    const [ref, W] = useElementWidth<HTMLDivElement>();
 
     const allValidLaps = useMemo(() => {
         return series.flatMap(s => s.laps);
@@ -74,157 +94,152 @@ function LapTimeChart({ series, selectedLaps, onToggleLap, totalSelected }: LapT
     const validDurations = chartSeries.flatMap(s => s.laps.filter(l => l.isValid).map(l => l.duration));
     const lo = validDurations.length ? Math.min(...validDurations) : 0;
     const hi = validDurations.length ? Math.max(...validDurations) : 100;
-    const range = (hi - lo) || 1;
-    const yMin = lo - range * 0.1;
-    const yMax = hi + range * 0.1;
-    const yRange = yMax - yMin;
-
-    const H = 420;
-    const padX = 60;
-    const padY = 30;
+    const ticks = niceTicks(lo, hi, 5);
+    const yMin = ticks[0];
+    const yMax = ticks[ticks.length - 1];
+    const yRange = (yMax - yMin) || 1;
 
     const allLapNums = allValidLaps.map(l => l.lap_number);
     const minLap = Math.min(...allLapNums);
     const maxLap = Math.max(...allLapNums);
     const xRange = Math.max(maxLap - minLap, 1);
 
-    // Fixed viewBox width: the SVG scales to the container so all laps fit without scrolling
-    const W = 1400;
+    const H = LAP_CHART_H;
+    const plotW = Math.max(0, W - LAP_M.l - LAP_M.r);
+    const plotH = H - LAP_M.t - LAP_M.b;
+    const X = (lap: number) => LAP_M.l + ((lap - minLap) / xRange) * plotW;
+    const Y = (dur: number) => LAP_M.t + (1 - (dur - yMin) / yRange) * plotH;
 
-    const formatTime = (dur: number) => {
-        const m = Math.floor(dur / 60);
-        const s = (dur % 60).toFixed(3).padStart(6, '0');
-        return `${m}:${s}`;
-    };
+    // Lap labels: pick a step so labels stay ~44px apart, always show the last lap
+    const lapStep = [1, 2, 5, 10, 20, 50].find(s => (plotW / (xRange / s)) >= 44) ?? 50;
+    const lapLabels: number[] = [];
+    for (let lap = minLap; lap <= maxLap; lap++) {
+        if ((lap === minLap || lap % lapStep === 0) && maxLap - lap >= lapStep * 0.6) lapLabels.push(lap);
+    }
+    lapLabels.push(maxLap);
+
+    const formatTick = (dur: number) => formatLapTime(dur).slice(0, -2);
 
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="w-full bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 rounded-3xl p-6 shadow-2xl relative mb-8 group"
-        >
-            <div className="flex justify-between items-center mb-6">
-                <div className="flex items-center gap-3">
-                    <h3 className="text-sm font-black uppercase tracking-widest text-neutral-300 drop-shadow-sm">Lap Times</h3>
-                </div>
-                <div className="flex items-center gap-3">
-                    <button
-                        onClick={() => setHideOutliers(h => !h)}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-colors text-xs font-medium ${hideOutliers ? 'bg-red-500/20 text-red-400 border-red-500/30' : 'bg-neutral-900 text-neutral-500 border-neutral-700 hover:bg-neutral-800'}`}
-                    >
-                        <span className="uppercase tracking-widest">{hideOutliers ? 'Outliers Hidden' : 'Hide Outliers'}</span>
+        <Card className="mb-4">
+            <CardHeader
+                title="Lap times"
+                sub={`Click a lap to add it to the comparison · ${totalSelected}/${MAX_COMPARISON_LAPS} selected`}
+                action={
+                    <button onClick={() => setHideOutliers(h => !h)} className={`btn btn-sm ${hideOutliers ? 'on' : ''}`}>
+                        {hideOutliers ? 'Outliers hidden' : 'Hide outliers'}
                     </button>
-                    <div className="text-xs font-medium text-neutral-500 bg-neutral-950/50 px-3 py-1.5 rounded-full border border-neutral-800/50">
-                        Click laps to compare ({totalSelected}/{MAX_COMPARISON_LAPS})
-                    </div>
+                }
+            />
+
+            {series.length > 1 && (
+                <div className="legend mb-2">
+                    {series.map(s => (
+                        <span key={s.id}><i style={{ backgroundColor: s.color }} />{s.driver.name_acronym}</span>
+                    ))}
                 </div>
-            </div>
+            )}
 
-            <div className="relative w-full bg-neutral-950/80 rounded-2xl border border-neutral-800/60 shadow-inner">
-                <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto drop-shadow-xl overflow-visible cursor-crosshair">
-                    {[0, 0.25, 0.5, 0.75, 1].map(pct => {
-                        const y = H - padY - pct * (H - padY * 2);
-                        const dur = yMin + pct * yRange;
-                        return (
-                            <g key={pct}>
-                                <line x1={padX} y1={y} x2={W - padX} y2={y} stroke="#333" strokeDasharray="4 4" strokeWidth="1" opacity={0.5} />
-                                <text x={padX - 12} y={y + 3} fill="#777" fontSize="10" textAnchor="end" fontFamily="monospace" fontWeight="bold">{formatTime(dur)}</text>
+            <div ref={ref} className="relative w-full" style={{ height: H }}>
+                {W > 0 && (
+                    <svg width={W} height={H} className="block overflow-visible" role="img" aria-label="Lap times by lap">
+                        {ticks.map((t, i) => (
+                            <g key={t}>
+                                <line x1={LAP_M.l} x2={W - LAP_M.r} y1={Y(t)} y2={Y(t)} stroke={i === 0 ? 'var(--baseline)' : 'var(--grid)'} shapeRendering="crispEdges" />
+                                <text x={LAP_M.l - 8} y={Y(t)} textAnchor="end" dominantBaseline="middle" fill="var(--ink-3)" fontSize={11} className="tabular-nums">
+                                    {formatTick(t)}
+                                </text>
                             </g>
-                        );
-                    })}
+                        ))}
 
-                    {Array.from({ length: maxLap - minLap + 1 }).map((_, i) => {
-                        const lapNum = minLap + i;
-                        const x = padX + ((lapNum - minLap) / xRange) * (W - padX * 2);
-                        const isMajor = lapNum % 5 === 0 || lapNum === 1 || lapNum === maxLap;
-                        return (
-                            <g key={lapNum}>
-                                <line x1={x} y1={H - padY} x2={x} y2={H - padY + (isMajor ? 6 : 3)} stroke="#555" strokeWidth="1" />
-                                {isMajor && <text x={x} y={H - padY + 18} fill="#777" fontSize="10" textAnchor="middle" fontFamily="monospace" fontWeight="bold">{lapNum}</text>}
-                            </g>
-                        );
-                    })}
+                        {lapLabels.map(lap => (
+                            <text key={lap} x={X(lap)} y={H - 8} textAnchor="middle" fill="var(--ink-3)" fontSize={11} className="tabular-nums">
+                                {lap}
+                            </text>
+                        ))}
 
-                    {chartSeries.map(s => {
-                        const paths: string[] = [];
-                        let currentPath: string[] = [];
-                        s.laps.forEach(l => {
-                            if (l.isValid) {
-                                const x = padX + ((l.lap_number - minLap) / xRange) * (W - padX * 2);
-                                const y = H - padY - ((l.duration - yMin) / yRange) * (H - padY * 2);
-                                currentPath.push(`${x},${y}`);
-                            } else {
-                                if (currentPath.length > 0) {
+                        {chartSeries.map(s => {
+                            const paths: string[] = [];
+                            let currentPath: string[] = [];
+                            s.laps.forEach(l => {
+                                if (l.isValid) {
+                                    currentPath.push(`${X(l.lap_number).toFixed(1)},${Y(l.duration).toFixed(1)}`);
+                                } else if (currentPath.length > 0) {
                                     paths.push(currentPath.join(' '));
                                     currentPath = [];
                                 }
-                            }
-                        });
-                        if (currentPath.length > 0) paths.push(currentPath.join(' '));
+                            });
+                            if (currentPath.length > 0) paths.push(currentPath.join(' '));
+                            return paths.map((pts, i) => (
+                                <polyline key={`${s.id}-${i}`} points={pts} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                            ));
+                        })}
 
-                        const selectedSet = new Set(selectedLaps[s.id] || []);
+                        {chartSeries.map(s => {
+                            const selectedSet = new Set(selectedLaps[s.id] || []);
+                            return (
+                                <g key={`pts-${s.id}`}>
+                                    {s.laps.map(l => {
+                                        if (!l.isValid) return null;
+                                        const x = X(l.lap_number);
+                                        const y = Y(l.duration);
+                                        const isSelected = selectedSet.has(l.lap_number);
+                                        const isPit = l.is_pit_lap;
+                                        const canSelect = isSelected || totalSelected < MAX_COMPARISON_LAPS;
+                                        const isHovered = hovered?.name === s.driver.name_acronym && hovered.lap === l.lap_number;
 
-                        return (
-                            <g key={s.id}>
-                                {paths.map((pts, i) => (
-                                    <polyline key={i} points={pts} fill="none" stroke={s.color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" style={{ filter: `drop-shadow(0px 4px 6px ${s.color}60)` }} />
-                                ))}
-                                {s.laps.map(l => {
-                                    if (!l.isValid) return null;
-                                    const x = padX + ((l.lap_number - minLap) / xRange) * (W - padX * 2);
-                                    const y = H - padY - ((l.duration - yMin) / yRange) * (H - padY * 2);
-                                    const isSelected = selectedSet.has(l.lap_number);
-                                    const isPit = l.is_pit_lap;
-                                    const canSelect = isSelected || totalSelected < MAX_COMPARISON_LAPS;
+                                        return (
+                                            <g
+                                                key={l.lap_number}
+                                                onClick={() => canSelect && onToggleLap(s.id, l)}
+                                                onPointerEnter={() => setHovered({ x, y, color: s.color, name: s.driver.name_acronym, lap: l.lap_number, time: l.duration, pit: isPit, selected: isSelected })}
+                                                onPointerLeave={() => setHovered(null)}
+                                                className={canSelect ? 'cursor-pointer' : 'cursor-not-allowed'}
+                                            >
+                                                <circle cx={x} cy={y} r={9} fill="transparent" />
+                                                <circle
+                                                    cx={x}
+                                                    cy={y}
+                                                    r={isSelected ? 6 : isHovered ? 5 : 3.5}
+                                                    fill={isSelected ? 'var(--ink)' : isPit ? 'var(--ink-3)' : s.color}
+                                                    stroke={isSelected ? s.color : 'var(--surface)'}
+                                                    strokeWidth={isSelected ? 3 : 1.5}
+                                                />
+                                            </g>
+                                        );
+                                    })}
+                                </g>
+                            );
+                        })}
+                    </svg>
+                )}
 
-                                    return (
-                                        <g
-                                            key={l.lap_number}
-                                            onClick={() => canSelect && onToggleLap(s.id, l)}
-                                            className={canSelect ? 'cursor-crosshair' : 'cursor-not-allowed'}
-                                            style={{ pointerEvents: 'all' }}
-                                        >
-                                            <circle cx={x} cy={y} r="6" fill="transparent" />
-                                            <circle
-                                                cx={x}
-                                                cy={y}
-                                                r={isSelected ? 6 : 4}
-                                                fill={isSelected ? '#fff' : (isPit ? '#555' : '#111')}
-                                                stroke={isSelected ? s.color : (isPit ? '#999' : s.color)}
-                                                strokeWidth={isSelected ? 3 : 2}
-                                                className="transition-all duration-300 hover:stroke-white hover:fill-white"
-                                                style={isSelected ? { filter: `drop-shadow(0px 0px 8px ${s.color})` } : undefined}
-                                            />
-                                            <title>{s.driver.name_acronym} Lap {l.lap_number} {isPit ? '(PIT)' : ''}: {formatTime(l.duration)}{isSelected ? ' ✓' : ''}</title>
-                                        </g>
-                                    );
-                                })}
-                            </g>
-                        );
-                    })}
-                </svg>
+                {hovered && (
+                    <div
+                        className="tooltip"
+                        style={{
+                            top: Math.max(0, hovered.y - 56),
+                            ...(hovered.x > W - 180 ? { right: W - hovered.x + 14 } : { left: hovered.x + 14 }),
+                        }}
+                    >
+                        <div className="tip-head">Lap {hovered.lap}{hovered.pit ? ' · pit' : ''}</div>
+                        <div className="tip-row"><i style={{ backgroundColor: hovered.color }} /><span>{hovered.name}</span><b>{formatLapTime(hovered.time)}</b></div>
+                        <div className="text-ink-3 mt-1">{hovered.selected ? 'Click to remove' : 'Click to compare'}</div>
+                    </div>
+                )}
             </div>
-        </motion.div>
+        </Card>
     );
 }
 
 // ── Race Pace Chart ──────────────────────────────────────────────────────────
 function RacePaceChart({ paceData, loading }: { paceData: Pace[]; loading: boolean }) {
-    const [hoveredDriver, setHoveredDriver] = useState<number | null>(null);
-
     if (loading) {
         return (
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="w-full bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 rounded-3xl p-6 shadow-2xl mb-8"
-            >
-                <h3 className="text-sm font-black uppercase tracking-widest text-neutral-300 mb-4">Race Pace</h3>
-                <div className="flex items-center justify-center py-12 gap-2">
-                    <div className="w-4 h-4 border-2 border-neutral-500 border-t-transparent rounded-full animate-spin" />
-                    <span className="text-neutral-500 text-xs uppercase tracking-widest font-bold">Loading pace data…</span>
-                </div>
-            </motion.div>
+            <Card className="mb-4">
+                <CardHeader title="Race pace" />
+                <LoadingState label="Loading pace data…" />
+            </Card>
         );
     }
 
@@ -233,92 +248,28 @@ function RacePaceChart({ paceData, loading }: { paceData: Pace[]; loading: boole
     if (sorted.length === 0) return null;
 
     const bestPace = sorted[0].pace;
-    const worstPace = sorted[sorted.length - 1].pace;
-    const range = worstPace - bestPace || 1;
-
-    const formatTime = (dur: number) => {
-        const m = Math.floor(dur / 60);
-        const s = (dur % 60).toFixed(3).padStart(6, '0');
-        return `${m}:${s}`;
-    };
 
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="w-full bg-neutral-900/60 backdrop-blur-2xl border border-neutral-800/80 rounded-3xl p-6 shadow-2xl relative mb-8"
-        >
-            <div className="flex justify-between items-center mb-5">
-                <div className="flex items-center gap-3">
-                    <h3 className="text-sm font-black uppercase tracking-widest text-neutral-300 drop-shadow-sm">Race Pace</h3>
-                    <span className="text-[10px] font-mono text-neutral-600 bg-neutral-800/50 px-2 py-0.5 rounded-full border border-neutral-700/50">Avg Lap Time (excl. outliers)</span>
-                </div>
-            </div>
-
-            <div className="flex flex-col gap-[3px]">
-                {sorted.map((entry, index) => {
-                    const teamColor = `#${entry.driver.team_colour || '555'}`;
-                    // Inverted: slowest = longest bar, fastest = shortest
-                    const delta = entry.pace - bestPace;
-                    const barPct = Math.max(25, 30 + (delta / range) * 70);
-                    const isHovered = hoveredDriver === entry.driver.driver_number;
-
-                    return (
-                        <motion.div
-                            key={entry.driver.driver_number}
-                            initial={{ opacity: 0, x: -20 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={{ delay: index * 0.02, duration: 0.3 }}
-                            className="flex items-center gap-0 relative"
-                            onMouseEnter={() => setHoveredDriver(entry.driver.driver_number)}
-                            onMouseLeave={() => setHoveredDriver(null)}
-                        >
-                            {/* Driver name */}
-                            <span className="w-16 text-right text-[11px] font-bold text-neutral-300 shrink-0 pr-2 truncate">
-                                {entry.driver.name_acronym}
-                            </span>
-
-                            {/* Bar with time inside */}
-                            <div className="flex-1 h-[25px] relative">
-                                <motion.div
-                                    initial={{ width: 0 }}
-                                    animate={{ width: `${barPct}%` }}
-                                    transition={{ delay: index * 0.02 + 0.05, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                                    className="h-full relative overflow-hidden cursor-pointer"
-                                    style={{ backgroundColor: teamColor }}
-                                >
-                                    {/* Time label inside bar */}
-                                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-mono font-black text-white whitespace-nowrap"
-                                        style={{ textShadow: '0 1px 3px rgba(0,0,0,0.5)' }}
-                                    >
-                                        {formatTime(entry.pace)}
-                                    </span>
-                                </motion.div>
-
-                                {/* Hover tooltip */}
-                                {isHovered && (
-                                    <div
-                                        className="absolute z-50 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl px-3 py-2 pointer-events-none"
-                                        style={{
-                                            left: `calc(${barPct}% + 8px)`,
-                                            top: '50%',
-                                            transform: 'translateY(-50%)',
-                                        }}
-                                    >
-                                        <div className="text-[11px] font-bold text-white whitespace-nowrap">{entry.driver.full_name}</div>
-                                        <div className="flex items-center gap-1.5 mt-0.5">
-                                            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: teamColor }} />
-                                            <span className="text-[10px] text-neutral-400 font-medium">Pace:</span>
-                                            <span className="text-[11px] font-mono font-bold text-white">{formatTime(entry.pace)}</span>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </motion.div>
-                    );
+        <Card className="mb-4">
+            <CardHeader title="Race pace" sub="Average lap time excluding outliers · bar shows gap to the fastest driver" />
+            <BarChart
+                ariaLabel="Race pace, gap to fastest driver"
+                valueTitle="Gap"
+                labelWidth={56}
+                format={v => `+${v.toFixed(3)}`}
+                items={sorted.map((entry, i) => {
+                    const gap = entry.pace - bestPace;
+                    return {
+                        key: String(entry.driver.driver_number),
+                        label: entry.driver.name_acronym,
+                        value: gap,
+                        valueLabel: i === 0 ? formatLapTime(entry.pace) : `+${gap.toFixed(3)}`,
+                        color: `#${entry.driver.team_colour || '555555'}`,
+                        tip: [['Driver', entry.driver.full_name], ['Avg lap', formatLapTime(entry.pace)]],
+                    };
                 })}
-            </div>
-        </motion.div>
+            />
+        </Card>
     );
 }
 
@@ -326,17 +277,23 @@ function DriverPicker({ drivers, selected, onSelect, disabledNumbers }: { driver
     const [open, setOpen] = useState(false);
     return (
         <div className="relative z-50 w-full">
-            <button onClick={() => setOpen(o => !o)} className="flex items-center justify-between w-full gap-2 bg-neutral-900/80 hover:bg-neutral-800 border border-neutral-700/80 hover:border-neutral-500 rounded-lg px-3 py-2 transition-all shadow-inner group">
+            <button onClick={() => setOpen(o => !o)} className="select w-full text-left bg-none! flex items-center justify-between gap-2 pr-2.5!">
                 {selected ? (
-                    <span className="font-bold text-white text-sm transition-colors truncate">{selected.full_name}</span>
+                    <span className="font-medium truncate">{selected.full_name}</span>
                 ) : (
-                    <span className="text-neutral-500 text-sm font-medium">Select driver…</span>
+                    <span className="text-ink-3">Select driver…</span>
                 )}
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-neutral-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-ink-3 transition-transform ${open ? 'rotate-180' : ''}`} />
             </button>
             <AnimatePresence>
                 {open && (
-                    <motion.div initial={{ opacity: 0, y: -8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: 0.97 }} transition={{ duration: 0.15 }} className="absolute top-full mt-2 left-0 w-64 bg-neutral-900 border border-neutral-700 rounded-xl overflow-hidden shadow-2xl max-h-72 overflow-y-auto">
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.1 }}
+                        className="absolute top-full mt-1 left-0 w-64 bg-raised border border-line-strong rounded-lg overflow-hidden shadow-xl shadow-black/40 max-h-72 overflow-y-auto py-1"
+                    >
                         {drivers.map(d => {
                             const isDisabled = disabledNumbers?.has(d.driver_number) ?? false;
                             return (
@@ -344,11 +301,11 @@ function DriverPicker({ drivers, selected, onSelect, disabledNumbers }: { driver
                                     key={d.driver_number}
                                     onClick={() => { if (!isDisabled) { onSelect(d); setOpen(false); } }}
                                     disabled={isDisabled}
-                                    className={`w-full flex items-center gap-3 px-4 py-2.5 transition-colors text-left ${isDisabled ? 'opacity-30 cursor-not-allowed' : 'hover:bg-neutral-800 cursor-pointer'}`}
+                                    className={`w-full flex items-center px-3 py-2 text-left ${isDisabled ? 'opacity-35 cursor-not-allowed' : 'hover:bg-hover cursor-pointer'}`}
                                 >
-                                    <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: `#${d.team_colour || '555'}` }} />
-                                    <span className="font-bold text-white text-sm">{d.full_name}</span>
-                                    <span className="text-neutral-500 text-xs ml-auto">#{d.driver_number}</span>
+                                    <span className="team-bar" style={{ backgroundColor: `#${d.team_colour || '555'}` }} />
+                                    <span className="font-medium">{d.full_name}</span>
+                                    <span className="text-ink-3 text-xs ml-auto tabular-nums">{d.driver_number}</span>
                                 </button>
                             );
                         })}
@@ -387,9 +344,8 @@ type StintCache = Record<number, StintCacheEntry>;
 function InlineStints({ stints, loading }: { stints: Stint[]; loading: boolean }) {
     if (loading) {
         return (
-            <div className="flex items-center gap-1.5 px-3">
-                <div className="w-3 h-3 border-2 border-neutral-600 border-t-transparent rounded-full animate-spin" />
-                <span className="text-[9px] text-neutral-600 uppercase tracking-widest font-bold">Stints</span>
+            <div className="flex items-center gap-2 text-xs text-ink-3">
+                <Spinner /> Loading stints…
             </div>
         );
     }
@@ -399,67 +355,33 @@ function InlineStints({ stints, loading }: { stints: Stint[]; loading: boolean }
     const totalLaps = Math.max(...stints.map(s => s.lap_end));
 
     return (
-        <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[9px] text-neutral-600 uppercase tracking-widest font-bold shrink-0">Stints</span>
-            <div className="flex gap-[2px] h-[28px] rounded-md overflow-hidden flex-1 min-w-[120px]">
-                {stints.map((stint, index) => {
+        <div className="flex items-center gap-3 min-w-0">
+            <span className="text-xs text-ink-3 shrink-0">Stints</span>
+            <div className="flex gap-[2px] h-6 rounded overflow-hidden flex-1 min-w-[120px]">
+                {stints.map(stint => {
                     const cfg = compoundConfig[stint.compound] || compoundConfig.MEDIUM;
                     const widthPct = ((stint.lap_end - stint.lap_start + 1) / totalLaps) * 100;
                     const laps = stint.lap_end - stint.lap_start + 1;
-                    const textAlpha = cfg.darkText ? 'rgba(0,0,0,0.72)' : 'rgba(255,255,255,0.92)';
-                    const subAlpha = cfg.darkText ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.55)';
-                    const badgeBg = cfg.darkText ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.22)';
-                    const badgeBorder = cfg.darkText ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.22)';
+                    const textColor = cfg.darkText ? 'rgba(0,0,0,0.72)' : 'rgba(255,255,255,0.92)';
 
                     return (
-                        <motion.div
+                        <div
                             key={stint.stint_number}
-                            initial={{ opacity: 0, scaleX: 0 }}
-                            animate={{ opacity: 1, scaleX: 1 }}
-                            transition={{ delay: index * 0.05, duration: 0.3, ease: [0.34, 1.56, 0.64, 1] }}
-                            style={{
-                                width: `${widthPct}%`,
-                                minWidth: 24,
-                                backgroundColor: cfg.color,
-                                transformOrigin: 'left',
-                            }}
-                            className="relative flex items-center justify-center gap-1 overflow-hidden cursor-default"
+                            style={{ width: `${widthPct}%`, minWidth: 24, backgroundColor: cfg.color }}
+                            className="flex items-center justify-center gap-1 overflow-hidden cursor-default"
                             title={`${cfg.fullLabel} · Laps ${stint.lap_start}–${stint.lap_end}${stint.tyre_age > 0 ? ` · +${stint.tyre_age} laps old` : ''}`}
                         >
-                            {/* Depth layers */}
-                            <div className="absolute inset-x-0 top-0 h-2/5 bg-gradient-to-b from-white/20 to-transparent pointer-events-none" />
-                            <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
-
-                          {/* Tyre badge */}
-                          <div
-                              className="relative z-10 w-[20px] h-[20px] rounded-full flex items-center justify-center shrink-0 overflow-hidden"
-                              style={{
-                                backgroundColor: badgeBg,
-                                border: `1px solid ${badgeBorder}`,
-                                boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.15)',
-                              }}
-                          >
-                            {/* Tyre compound icon, letter badge as fallback */}
                             {cfg.icon ? (
-                                <img
-                                    src={cfg.icon}
-                                    alt={`${cfg.fullLabel} tyre`}
-                                    className="absolute inset-0 w-full h-full object-contain"
-                                />
+                                <img src={cfg.icon} alt={`${cfg.fullLabel} tyre`} className="w-4 h-4 object-contain shrink-0" />
                             ) : (
-                                <span className="relative z-10 text-[9px] font-black leading-none" style={{color: textAlpha}}>
-                                  {cfg.label}
-                                </span>
+                                <span className="text-[10px] font-bold leading-none" style={{ color: textColor }}>{cfg.label}</span>
                             )}
-                          </div>
-
-                          {/* Lap count */}
-                          {widthPct > 8 && (
-                                <span className="relative z-10 text-[10px] font-extrabold leading-none tabular-nums" style={{ color: subAlpha }}>
+                            {widthPct > 8 && (
+                                <span className="text-[11px] font-semibold leading-none tabular-nums" style={{ color: textColor }}>
                                     {laps}L
                                 </span>
                             )}
-                        </motion.div>
+                        </div>
                     );
                 })}
             </div>
@@ -511,69 +433,47 @@ function SelectionItem({ sessionKey, drivers, selection, onUpdate, onRemove, can
         ? state.laps.reduce((best, lap) => lap.duration < best.duration ? lap : best)
         : null;
 
-    const formatTime = (dur: number | undefined | null) => {
-        if (!dur) return '--:--.---';
-        const m = Math.floor(dur / 60);
-        const s = (dur % 60).toFixed(3).padStart(6, '0');
-        return `${m}:${s}`;
-    };
-
-    const teamColor = selection.driver ? `#${selection.driver.team_colour || '555'}` : '#555';
+    const teamColor = selection.driver ? `#${selection.driver.team_colour || '555'}` : 'var(--line-strong)';
 
     return (
-        <div className="flex bg-neutral-900/40 border border-neutral-800 rounded-xl relative group p-3 pr-2 items-center" style={{ zIndex }}>
-            <div className="absolute top-0 left-0 bottom-0 w-1 rounded-l-xl" style={{ backgroundColor: teamColor }} />
+        <div className="card relative flex flex-wrap items-center gap-x-6 gap-y-3 py-3! pl-5! pr-12!" style={{ zIndex }}>
+            <div className="absolute top-3 bottom-3 left-0 w-[3px] rounded-r" style={{ backgroundColor: teamColor }} />
 
             {/* Driver Picker */}
-            <div className="flex flex-col justify-between gap-3 pl-3 w-56 shrink-0 py-1 pr-4">
-                <div className="flex items-center gap-2 w-full">
-                    <div className="flex-1 min-w-0">
-                        <DriverPicker
-                            drivers={drivers}
-                            selected={selection.driver}
-                            disabledNumbers={usedDriverNumbers}
-                            onSelect={d => {
-                                let hex = d.team_colour || '555555';
-                                if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-                                else if (hex.length !== 6) hex = '555555';
-                                updateState({ loadingLaps: true, error: null });
-                                onUpdate({ ...selection, driver: d, color: `#${hex}` });
-                            }}
-                        />
-                    </div>
-                </div>
+            <div className="w-56 shrink-0">
+                <DriverPicker
+                    drivers={drivers}
+                    selected={selection.driver}
+                    disabledNumbers={usedDriverNumbers}
+                    onSelect={d => {
+                        let hex = d.team_colour || '555555';
+                        if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+                        else if (hex.length !== 6) hex = '555555';
+                        updateState({ loadingLaps: true, error: null });
+                        onUpdate({ ...selection, driver: d, color: `#${hex}` });
+                    }}
+                />
             </div>
 
             {/* Best Lap Info + Fastest Lap Button */}
-            <div className="flex items-center gap-4 pl-6 pr-6 shrink-0 py-1">
-                <div className="flex flex-col items-start justify-center gap-0.5 h-full">
-                    <span className="text-[9px] text-neutral-500 font-black uppercase tracking-wider flex items-center gap-1"><Zap className="w-3 h-3 text-yellow-500" />Best Lap</span>
-                    <span className="text-sm font-mono font-bold text-white">{formatTime(bestLap?.duration)}</span>
+            <div className="flex items-center gap-4 shrink-0">
+                <div>
+                    <div className="text-xs text-ink-3">Best lap</div>
+                    <div className="font-semibold tabular-nums">{bestLap ? formatLapTime(bestLap.duration) : '–:––.–––'}</div>
                 </div>
-                {/* Thunder button to select fastest lap */}
                 {selection.driver && bestLap && !state.loadingLaps && (
-                    <button
-                        onClick={() => onSelectFastestLap(selection.id)}
-                        title="Select fastest lap for comparison"
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-yellow-500/10 hover:bg-yellow-500/25 border border-yellow-500/30 hover:border-yellow-400/50 text-yellow-400 hover:text-yellow-300 transition-all duration-200 group/zap"
-                    >
-                        <Zap className="w-3.5 h-3.5 fill-current group-hover/zap:animate-pulse" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider">Fastest</span>
+                    <button onClick={() => onSelectFastestLap(selection.id)} title="Add fastest lap to the comparison" className="btn btn-sm">
+                        <Zap className="w-3.5 h-3.5" />
+                        Add fastest lap
                     </button>
                 )}
-                {state.loadingLaps && (
-                    <div className="w-4 h-4 border-2 border-neutral-500 border-t-transparent rounded-full animate-spin" />
-                )}
+                {state.loadingLaps && <Spinner />}
+                {state.error && <span className="text-xs text-bad">{state.error}</span>}
             </div>
-
-            {/* Divider */}
-            {selection.driver && (
-                <div className="w-px h-8 bg-neutral-800 shrink-0 mx-1" />
-            )}
 
             {/* Inline Stints */}
             {selection.driver && (
-                <div className="flex-1 min-w-0 px-3 pr-8">
+                <div className="flex-1 min-w-[200px]">
                     <InlineStints
                         stints={stintCache[selection.driver.driver_number]?.stints ?? []}
                         loading={stintCache[selection.driver.driver_number]?.loading ?? true}
@@ -582,7 +482,7 @@ function SelectionItem({ sessionKey, drivers, selection, onUpdate, onRemove, can
             )}
 
             {canRemove && (
-                <button onClick={onRemove} className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-neutral-600 hover:text-red-400 rounded-lg transition-colors">
+                <button onClick={onRemove} aria-label="Remove driver" className="btn btn-icon absolute right-3 top-1/2 -translate-y-1/2">
                     <X className="w-4 h-4" />
                 </button>
             )}
@@ -794,6 +694,12 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
         setSnapshotEntries([]);
     }, []);
 
+    // Color changes in the popup update the driver's color and the frozen snapshot
+    const handlePopupColorChange = useCallback((selectionId: string, newColor: string) => {
+        handleColorChange(selectionId, newColor);
+        setSnapshotEntries(prev => prev.map(e => e.selectionId === selectionId ? { ...e, color: newColor } : e));
+    }, [handleColorChange]);
+
     // ── BroadcastChannel sync with comparison page ─────────────────────────────
     const channelRef = useRef<BroadcastChannel | null>(null);
 
@@ -830,28 +736,17 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
     }, [comparisonEntries, sessionKey]);
 
     return (
-        <div className="p-4 md:p-8 max-w-[1400px] mx-auto">
-            <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
-                <button onClick={onBack} className="text-sm text-neutral-500 hover:text-white mb-4 flex items-center gap-2 transition-colors uppercase tracking-wider font-bold group">
-                    <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Back to Results
-                </button>
-                <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-                    <div>
-                        <div className="inline-flex items-center gap-2 bg-indigo-600/10 border border-indigo-600/20 rounded-full px-3 py-1 mb-3">
-                            <Activity className="w-3 h-3 text-indigo-400" />
-                            <span className="text-indigo-400 font-bold tracking-wider text-xs uppercase">Telemetry Comparison</span>
-                        </div>
-                        <h1 className="text-3xl md:text-4xl font-black tracking-tight uppercase">{meetingName}</h1>
-                        <p className="text-neutral-500 mt-1">{sessionName} · Driver Telemetry Comparison</p>
-                    </div>
-
-                </div>
-            </motion.div>
+        <div className="max-w-[1280px] mx-auto px-4 pb-10">
+            <PageHeader
+                back={{ label: 'Results', onClick: onBack }}
+                title={meetingName}
+                sub={`${sessionName} · telemetry comparison`}
+            />
 
             {/* Driver Selectors - Full Width */}
-            <div className="flex flex-col gap-4 mb-8">
+            <div className="flex flex-col gap-2 mb-4">
                 {loadingDrivers ? (
-                    <div className="h-20 w-full bg-neutral-900 rounded-xl animate-pulse border border-neutral-800" />
+                    <Card><LoadingState label="Loading drivers…" className="py-4" /></Card>
                 ) : (
                     <>
                         {selections.map((sel, index) => (
@@ -870,11 +765,8 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
                                 stintCache={stintCache}
                             />
                         ))}
-                        <button
-                            onClick={addSelection}
-                            className="self-start flex items-center gap-2 bg-neutral-900/50 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 px-4 py-2.5 rounded-xl transition-colors font-bold text-sm"
-                        >
-                            <Plus className="w-4 h-4" /> Add Driver
+                        <button onClick={addSelection} className="btn self-start">
+                            <Plus className="w-4 h-4" /> Add driver
                         </button>
                     </>
                 )}
@@ -890,65 +782,43 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
                 />
             )}
 
-            {/* Race Pace Chart */}
-            <RacePaceChart paceData={paceData} loading={loadingPace} />
-
             {/* Selected laps summary + Visualize button */}
             {comparisonEntries.length > 0 && (
-                <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="mt-6 bg-neutral-900/40 border border-neutral-800 rounded-2xl p-4"
-                >
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="inline-flex items-center gap-2 bg-purple-600/10 border border-purple-600/20 rounded-full px-3 py-1">
-                                <span className="text-purple-400 font-bold tracking-wider text-xs uppercase">Selected Laps</span>
+                <Card className="mb-4">
+                    <CardHeader
+                        title="Selected laps"
+                        sub={`${comparisonEntries.length}/${MAX_COMPARISON_LAPS} laps`}
+                        action={
+                            <div className="flex items-center gap-2">
+                                <button onClick={handleClearAllComparisons} className="btn btn-sm">Clear all</button>
+                                <button onClick={openTelemetryPopup} className="btn btn-sm btn-primary">
+                                    <BarChart3 className="w-3.5 h-3.5" />
+                                    Visualize telemetry
+                                </button>
                             </div>
-                            <span className="text-neutral-500 text-xs font-mono">{comparisonEntries.length}/{MAX_COMPARISON_LAPS}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <button
-                                onClick={handleClearAllComparisons}
-                                className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 hover:text-red-400 transition-colors"
-                            >
-                                Clear All
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Lap tags */}
-                    <div className="flex flex-wrap gap-1.5 mt-3">
+                        }
+                    />
+                    <div className="flex flex-wrap gap-1.5">
                         {comparisonEntries.map(entry => (
-                            <div
-                                key={`${entry.selectionId}-${entry.lap.lap_number}`}
-                                className="flex items-center gap-1.5 bg-neutral-800/60 border border-neutral-700/50 rounded-full px-2.5 py-1"
-                            >
-                                <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: entry.color }} />
-                                <span className="text-[10px] font-bold text-white">{entry.driver.name_acronym}</span>
-                                <span className="text-[10px] font-mono text-neutral-400">L{entry.lap.lap_number}</span>
+                            <div key={`${entry.selectionId}-${entry.lap.lap_number}`} className="chip">
+                                <ColorSwatch color={entry.color} onChange={c => handleColorChange(entry.selectionId, c)} />
+                                <span className="font-medium">{entry.driver.name_acronym}</span>
+                                <span className="text-ink-3 tabular-nums">Lap {entry.lap.lap_number}</span>
                                 <button
                                     onClick={() => handleRemoveComparisonEntry(entry.selectionId, entry.lap.lap_number)}
-                                    className="p-0.5 text-neutral-600 hover:text-red-400 transition-colors"
+                                    aria-label="Remove lap"
+                                    className="p-0.5 text-ink-3 hover:text-ink cursor-pointer"
                                 >
-                                    <X className="w-2.5 h-2.5" />
+                                    <X className="w-3 h-3" />
                                 </button>
                             </div>
                         ))}
                     </div>
-
-                    {/* Visualize Telemetry button */}
-                    <div className="mt-4 flex justify-center">
-                        <button
-                            onClick={openTelemetryPopup}
-                            className="flex items-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm uppercase tracking-wider shadow-lg shadow-purple-600/20 hover:shadow-purple-500/30 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]"
-                        >
-                            <BarChart3 className="w-4.5 h-4.5" />
-                            Visualize Telemetry
-                        </button>
-                    </div>
-                </motion.div>
+                </Card>
             )}
+
+            {/* Race Pace Chart */}
+            <RacePaceChart paceData={paceData} loading={loadingPace} />
 
             {/* Telemetry Popup Modal */}
             <AnimatePresence>
@@ -957,52 +827,27 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: 0.2 }}
+                        transition={{ duration: 0.15 }}
                         className="fixed inset-0 z-[9999] flex items-center justify-center"
                     >
                         {/* Backdrop */}
-                        <div
-                            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
-                            onClick={closeTelemetryPopup}
-                        />
+                        <div className="absolute inset-0 bg-black/75" onClick={closeTelemetryPopup} />
 
                         {/* Modal */}
-                        <motion.div
-                            initial={{ opacity: 0, scale: 0.92, y: 20 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.92, y: 20 }}
-                            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                            className="relative z-10 w-[95vw] h-[90vh] max-w-[1600px] bg-neutral-950 border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl shadow-black/50 flex flex-col"
-                        >
+                        <div className="relative z-10 w-[95vw] h-[90vh] max-w-[1600px] bg-page border border-line rounded-xl overflow-hidden shadow-2xl shadow-black/50 flex flex-col">
                             {/* Popup Header */}
-                            <div className="flex items-center justify-between px-6 py-3.5 border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur-xl shrink-0">
-                                <div className="flex items-center gap-3">
-                                    <BarChart3 className="w-4.5 h-4.5 text-purple-400" />
-                                    <h2 className="text-sm font-black uppercase tracking-wider text-white">Telemetry Analysis</h2>
-                                </div>
+                            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-line bg-surface shrink-0">
+                                <h2 className="card-title">Telemetry analysis</h2>
                                 <div className="flex items-center gap-2">
-                                    <button
-                                        onClick={() => setHighContrast(hc => !hc)}
-                                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-all duration-200 ${
-                                            highContrast
-                                                ? 'bg-blue-500/20 text-blue-400 border-blue-500/40'
-                                                : 'bg-neutral-900 text-neutral-400 border-neutral-700 hover:bg-neutral-800 hover:text-neutral-300'
-                                        }`}
-                                    >
+                                    <button onClick={() => setHighContrast(hc => !hc)} className={`btn btn-sm ${highContrast ? 'on' : ''}`}>
                                         <Contrast className="w-3.5 h-3.5" />
-                                        High Contrast {highContrast ? 'On' : 'Off'}
+                                        High contrast {highContrast ? 'on' : 'off'}
                                     </button>
-                                    <button
-                                        onClick={() => window.open('/comparison', '_blank')}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-700 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-300 text-xs font-bold uppercase tracking-wider transition-all duration-200"
-                                    >
+                                    <button onClick={() => window.open('/comparison', '_blank')} className="btn btn-sm">
                                         <Maximize2 className="w-3.5 h-3.5" />
-                                        Open Fullscreen
+                                        Open in new tab
                                     </button>
-                                    <button
-                                        onClick={closeTelemetryPopup}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-600/30 text-red-400 hover:bg-red-600/30 hover:text-red-300 text-xs font-bold uppercase tracking-wider transition-all duration-200"
-                                    >
+                                    <button onClick={closeTelemetryPopup} className="btn btn-sm">
                                         <X className="w-3.5 h-3.5" />
                                         Close
                                     </button>
@@ -1010,24 +855,23 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
                             </div>
 
                             {/* Static read-only ComparisonPanel */}
-                            <div className={`flex-1 overflow-y-auto p-4 md:p-8 ${highContrast ? 'contrast-125 brightness-110' : ''}`}>
+                            <div className={`flex-1 overflow-y-auto p-4 md:p-6 ${highContrast ? 'contrast-125 brightness-110' : ''}`}>
                                 <ComparisonPanel
                                     sessionKey={sessionKey}
                                     entries={snapshotEntries}
                                     onRemoveEntry={() => {}}
                                     onClearAll={() => {}}
-                                    onColorChange={() => {}}
+                                    onColorChange={handlePopupColorChange}
                                     readOnly
+                                    allowColorChange
                                 />
                             </div>
-                        </motion.div>
+                        </div>
                     </motion.div>
                 )}
             </AnimatePresence>
 
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }} className="mt-12 text-center text-neutral-700 text-xs pb-12">
-                <p>Telemetry powered by OpenF1 API</p>
-            </motion.div>
+            <p className="text-ink-3 text-xs mt-6">Telemetry powered by OpenF1 API</p>
         </div>
     );
 }

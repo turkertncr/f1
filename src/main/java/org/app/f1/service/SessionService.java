@@ -15,7 +15,10 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -66,6 +69,27 @@ public class SessionService {
             return session;
         }
         return sessionOptional.get();
+    }
+
+    public List<Session> getRaceSessionsByYear(int year) {
+        ensureSessionsLoadedForYear(year);
+        return sessionRepo.findFinishedRacesByYear(year, Instant.now());
+    }
+
+    private void ensureSessionsLoadedForYear(int year) {
+        meetingService.loadAllByYear(year);
+        if (sessionRepo.countMeetingsWithoutSessions(year) == 0) {
+            return;
+        }
+
+        Map<Integer, Meeting> meetingsByKey = meetingRepo.findAllByYear(year).stream()
+                .collect(Collectors.toMap(Meeting::getMeetingKey, Function.identity()));
+
+        List<Session> sessions = openF1Client.getSessionsByYear(year, meetingsByKey);
+        if (sessions.isEmpty()) {
+            throw new ResourceNotFoundException("No sessions found for year " + year);
+        }
+        dataImportService.saveAllSessions(sessions);
     }
 
     public int getLastSessionKeyByYear(int year) {

@@ -6,7 +6,7 @@ import org.app.f1.entities.CarData;
 
 import java.time.Instant;
 
-@Builder
+@Builder(toBuilder = true)
 public record CarDataResponse(
 
         @JsonProperty("id")

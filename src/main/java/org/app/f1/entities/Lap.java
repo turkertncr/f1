@@ -3,6 +3,7 @@ package org.app.f1.entities;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +26,6 @@ import java.util.Optional;
         }
 )
 public class Lap {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -60,5 +60,21 @@ public class Lap {
     }
 
     public record TimeWindow(Instant start, Instant end) {
+
+        private static final Duration MAX_GAP = Duration.ofSeconds(3);
+
+        public boolean isCoveredBy(List<Instant> sortedDates) {
+            if (sortedDates.isEmpty()) {
+                return false;
+            }
+            Instant previous = start;
+            for (Instant date : sortedDates) {
+                if (Duration.between(previous, date).compareTo(MAX_GAP) > 0) {
+                    return false;
+                }
+                previous = date;
+            }
+            return Duration.between(previous, end).compareTo(MAX_GAP) <= 0;
+        }
     }
 }

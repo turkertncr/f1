@@ -8,6 +8,6 @@ import java.util.Optional;
 
 public interface StintRepo extends JpaRepository<Stint, Long> {
 
-    Optional<List<Stint>> findStintsByDriverNumberAndSessionSessionKeyOrderByStintNumberAsc(int driverNumber, int sessionKey);
+    Optional<List<Stint>> findBySessionSessionKeyAndDriverNumberOrderByStintNumberAsc(int sessionKey, int driverNumber);
 
 }

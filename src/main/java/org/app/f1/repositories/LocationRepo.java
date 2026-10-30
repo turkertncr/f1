@@ -14,7 +14,7 @@ public interface LocationRepo extends JpaRepository<Location, Long> {
                 where l.session.sessionKey = :sessionKey
                 and l.driverNumber = :driverNumber
                 and l.date >= :dateStart
-                and l.date <= :dateEnd
+                and l.date < :dateEnd
                 order by l.date
             """)
     List<Location> loadLocations(

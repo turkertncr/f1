@@ -74,6 +74,29 @@ public class OpenF1Client {
         return Collections.emptyList();
     }
 
+    @Retry(name = RETRY_NAME, fallbackMethod = "getSessionsByYearFallback")
+    @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getSessionsByYearFallback")
+    @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getSessionsByYearFallback")
+    public List<Session> getSessionsByYear(int year, Map<Integer, Meeting> meetingsByKey) {
+        log.debug("Fetching sessions for year: {}", year);
+        List<SessionRequest> requests = retrieveList(
+                OpenF1Endpoints.sessions,
+                Map.of("year", year),
+                new ParameterizedTypeReference<>() {
+                }
+        );
+        return requests.stream()
+                .filter(dto -> meetingsByKey.containsKey(dto.meetingKey()))
+                .map(dto -> dto.buildEntity(meetingsByKey.get(dto.meetingKey())))
+                .toList();
+    }
+
+    private List<Session> getSessionsByYearFallback(int year, Map<Integer, Meeting> meetingsByKey, Throwable t) {
+        log.error("Fallback triggered for getSessionsByYear(year={}): {}", year, t.getMessage());
+        throwIfApiUnavailable(t);
+        return Collections.emptyList();
+    }
+
     @Retry(name = RETRY_NAME, fallbackMethod = "getResultsFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getResultsFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getResultsFallback")
@@ -117,19 +140,19 @@ public class OpenF1Client {
     @Retry(name = RETRY_NAME, fallbackMethod = "getStintsFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getStintsFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getStintsFallback")
-    public List<Stint> getStints(int driverNumber, Session session) {
-        log.debug("Fetching stint requests for driver: {}, session: {}", driverNumber, session.getSessionKey());
+    public List<Stint> getStints(Session session, int driverNumber) {
+        log.debug("Fetching stint requests for session: {}, driver: {}", session.getSessionKey(), driverNumber);
         return fetchAndMap(
                 OpenF1Endpoints.stints,
-                Map.of("driver_number", driverNumber, "session_key", session.getSessionKey()),
+                Map.of("session_key", session.getSessionKey(), "driver_number", driverNumber),
                 new ParameterizedTypeReference<List<StintRequest>>() {
                 },
                 dto -> dto.buildEntity(session.getMeeting(), session)
         );
     }
 
-    private List<Stint> getStintsFallback(int driverNumber, Session session, Throwable t) {
-        log.error("Fallback triggered for getStints(driverNumber={}, sessionKey={}): {}", driverNumber, session.getSessionKey(), t.getMessage());
+    private List<Stint> getStintsFallback(Session session, int driverNumber, Throwable t) {
+        log.error("Fallback triggered for getStints(sessionKey={}, driverNumber={}): {}", session.getSessionKey(), driverNumber, t.getMessage());
         throwIfApiUnavailable(t);
         return Collections.emptyList();
     }
@@ -180,7 +203,7 @@ public class OpenF1Client {
         log.debug("Fetching lap requests for session: {}, driver: {}", sessionKey, driverNumber);
         return retrieveList(
                 OpenF1Endpoints.laps,
-                Map.of("driver_number", driverNumber, "session_key", sessionKey),
+                Map.of("session_key", sessionKey, "driver_number", driverNumber),
                 new ParameterizedTypeReference<>() {
                 }
         );
@@ -214,11 +237,11 @@ public class OpenF1Client {
     @Retry(name = RETRY_NAME, fallbackMethod = "getCarDataFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getCarDataFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getCarDataFallback")
-    public List<CarDataRequest> getCarData(int driverNumber, Instant lapStart, Instant lapEnd, int sessionKey) {
-        log.debug("Fetching car data for driver: {}, session: {}", driverNumber, sessionKey);
+    public List<CarDataRequest> getCarData(int sessionKey, int driverNumber, Instant lapStart, Instant lapEnd) {
+        log.debug("Fetching car data for session: {}, driver: {}", sessionKey, driverNumber);
         Map<String, Object> params = new HashMap<>();
-        params.put("driver_number", driverNumber);
         params.put("session_key", sessionKey);
+        params.put("driver_number", driverNumber);
         params.put("date>", lapStart);
         params.put("date<", lapEnd);
         return retrieveList(
@@ -229,8 +252,8 @@ public class OpenF1Client {
         );
     }
 
-    private List<CarDataRequest> getCarDataFallback(int driverNumber, Instant lapStart, Instant lapEnd, int sessionKey, Throwable t) {
-        log.error("Fallback triggered for getCarData(driverNumber={}, sessionKey={}): {}", driverNumber, sessionKey, t.getMessage());
+    private List<CarDataRequest> getCarDataFallback(int sessionKey, int driverNumber, Instant lapStart, Instant lapEnd, Throwable t) {
+        log.error("Fallback triggered for getCarData(sessionKey={}, driverNumber={}): {}", sessionKey, driverNumber, t.getMessage());
         throwIfApiUnavailable(t);
         return Collections.emptyList();
     }
@@ -238,18 +261,18 @@ public class OpenF1Client {
     @Retry(name = RETRY_NAME, fallbackMethod = "getAllCarDataFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getAllCarDataFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getAllCarDataFallback")
-    public List<CarDataRequest> getAllCarData(int driverNumber, int sessionKey) {
-        log.debug("Fetching car data for driver: {}, session: {}", driverNumber, sessionKey);
+    public List<CarDataRequest> getAllCarData(int sessionKey, int driverNumber) {
+        log.debug("Fetching car data for session: {}, driver: {}", sessionKey, driverNumber);
         return retrieveList(
                 OpenF1Endpoints.car_data,
-                Map.of("driver_number", driverNumber, "session_key", sessionKey),
+                Map.of("session_key", sessionKey, "driver_number", driverNumber),
                 new ParameterizedTypeReference<>() {
                 }
         );
     }
 
-    private List<CarDataRequest> getAllCarDataFallback(int driverNumber, int sessionKey, Throwable t) {
-        log.error("Fallback triggered for getAllCarDataFallback(driverNumber={}, sessionKey={}): {})", driverNumber, sessionKey, t.getMessage());
+    private List<CarDataRequest> getAllCarDataFallback(int sessionKey, int driverNumber, Throwable t) {
+        log.error("Fallback triggered for getAllCarData(sessionKey={}, driverNumber={}): {}", sessionKey, driverNumber, t.getMessage());
         throwIfApiUnavailable(t);
         return Collections.emptyList();
     }
@@ -306,11 +329,43 @@ public class OpenF1Client {
         return Collections.emptyList();
     }
 
+    @Retry(name = RETRY_NAME, fallbackMethod = "getDriversStandingsByRangeFallback")
+    @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getDriversStandingsByRangeFallback")
+    @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getDriversStandingsByRangeFallback")
+    public List<DriverStandings> getDriversStandingsByRange(int sessionStart, int sessionEnd) {
+        log.debug("Fetching driver standings for range {} - {}",
+                sessionStart, sessionEnd);
+        return retrieveList(
+                OpenF1Endpoints.drivers_standings,
+                Map.of("session_key>", sessionStart, "session_key<", sessionEnd),
+                new ParameterizedTypeReference<>() {}
+        );
+    }
+
+    private List<Standings> getDriversStandingsByRangeFallback(int sessionStart, int sessionEnd, Throwable t) {
+        log.error("Fallback triggered for standings(minKey={} - maxKey={}): {}", sessionStart, sessionEnd, t.getMessage());
+        throwIfApiUnavailable(t);
+        return Collections.emptyList();
+    }
+
 
     private List<LocationRequest> getLocationsFallback(int sessionKey, int driverNumber, Instant dateStart, Instant dateEnd, Throwable t) {
         log.error("Fallback triggered for getLocations(sessionKey={}, driverNumber={}): {}", sessionKey, driverNumber, t.getMessage());
         throwIfApiUnavailable(t);
         return Collections.emptyList();
+    }
+
+    @Retry(name = RETRY_NAME, fallbackMethod = "getSessionsFallback")
+    @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getSessionsFallback")
+    @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getSessionsFallback")
+    public List<Session> getSessionsByYear(int year) {
+        log.debug("Fetching all sessions in the year {}", year);
+        return retrieveList(
+                OpenF1Endpoints.sessions,
+                Map.of("year", year),
+                new ParameterizedTypeReference<>() {
+                }
+        );
     }
 
     private void throwIfApiUnavailable(Throwable t) {

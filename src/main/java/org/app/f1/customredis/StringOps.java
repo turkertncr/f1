@@ -27,20 +27,8 @@ public class StringOps<T> implements RedisCacheOps<T> {
 
     @Override
     public Cache.ValueWrapper get(String realKey) {
-        var replies = redisService.redisStringGet(realKey);
-        if (replies == null) return null;
-
-        String json = null;
-        for (Object reply : replies) {
-            if (reply instanceof String s) {
-                json = s;
-                break;
-            }
-        }
-        if (json == null) return null;
-
         JavaType listType = mapper.getTypeFactory().constructCollectionType(List.class, type);
-        return new SimpleValueWrapper(mapper.readValue(json, listType));
+        return new SimpleValueWrapper(mapper.readValue(fetchObjectAsJson(redisService, realKey), listType));
     }
 
     @Override

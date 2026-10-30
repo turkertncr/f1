@@ -59,7 +59,6 @@ public class RateLimiter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
 
         String ip = request.getRemoteAddr();
-
         Bucket bucket = rateLimiters.get(ip, key -> new Bucket(RPS, 15));
 
         if (!bucket.tryAcquire()) {

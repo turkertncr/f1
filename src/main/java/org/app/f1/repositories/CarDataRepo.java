@@ -15,14 +15,14 @@ public interface CarDataRepo extends JpaRepository<CarData, Long> {
                 where c.session.sessionKey = :sessionKey
                 and c.driverNumber = :driverNumber
                 and c.date >= :dateStart
-                and c.date <= :dateEnd
+                and c.date < :dateEnd
                 order by c.date asc
             """)
     List<CarData> loadCarData(
             @Param("sessionKey") int sessionKey,
+            @Param("driverNumber") int driverNumber,
             @Param("dateStart") Instant dateStart,
-            @Param("dateEnd") Instant dateEnd,
-            @Param("driverNumber") int driverNumber);
+            @Param("dateEnd") Instant dateEnd);
 
 
     @Query("""
@@ -31,9 +31,9 @@ public interface CarDataRepo extends JpaRepository<CarData, Long> {
                 and c.driverNumber = :driverNumber
                 order by c.date asc
 """)
-    List<CarData> getAllByDriverNumberAndSession(
-            @Param("driverNumber") Integer driverNumber,
-            @Param("sessionKey") Integer sessionKey);
+    List<CarData> getAllBySessionAndDriverNumber(
+            @Param("sessionKey") Integer sessionKey,
+            @Param("driverNumber") Integer driverNumber);
 
 
 }
