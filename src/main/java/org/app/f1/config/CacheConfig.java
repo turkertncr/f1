@@ -1,12 +1,11 @@
 package org.app.f1.config;
 
-import org.app.f1.customredis.MapStringOps;
+import org.app.f1.customredis.ObjectOps;
 import org.app.f1.customredis.StringOps;
 import org.app.f1.dto.response.*;
 import org.app.f1.service.CustomRedisService;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
-import org.springframework.cache.caffeine.CaffeineCache;
 import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,7 +23,7 @@ public class CacheConfig {
         this.redisService = redisService.expireAfter(10, TimeUnit.MINUTES);
     }
 
-    /*@Bean
+    @Bean
     public CacheManager cacheManager() {
         SimpleCacheManager cacheManager = new SimpleCacheManager();
         cacheManager.setCaches(List.of(
@@ -52,8 +51,8 @@ public class CacheConfig {
 
                 new CustomRedisCache<>("title_progression", new StringOps<>(redisService, ProgressionResponse.class)),
 
-                new CustomRedisCache<>("delta", MapStringOps.listValued(redisService, Integer.class, Double.class)
-        )));
+                new CustomRedisCache<>("delta", new ObjectOps<>(redisService, DeltaResponse.class))
+        ));
         return cacheManager;
-    }*/
+    }
 }

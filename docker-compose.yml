@@ -1,18 +1,33 @@
 services:
   db:
-    image: postgres:16
+    image: postgres:18
     restart: unless-stopped
     environment:
       POSTGRES_DB: f1app
       POSTGRES_USER: ${DB_USERNAME:-appuser}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-appuser} -d f1app"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  redis:
+    build:
+      context: ../c/redis-clone
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["/etc/redis/redis.conf"]
+    volumes:
+      - ./redis/redis.conf:/etc/redis/redis.conf:ro
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD-SHELL", "echo PING | redis_cli | grep -q PONG" ]
+      interval: 30s
+      timeout: 3s
+      retries: 3
 
   app:
     build: .
@@ -25,9 +40,14 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       SPRING_PROFILES_ACTIVE: docker
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:5173}
+      CUSTOM_REDIS_HOST: redis
+      CUSTOM_REDIS_PORT: 6379
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
 volumes:
   postgres_data:
+  redis_data:

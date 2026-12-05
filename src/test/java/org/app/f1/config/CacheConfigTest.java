@@ -41,7 +41,7 @@ class CacheConfigTest {
 
     @BeforeAll
     static void setUp() throws Exception {
-        CustomRedisService offline = new CustomRedisService("127.0.0.1", 1, 50);
+        CustomRedisService offline = new CustomRedisService(true, "127.0.0.1", 1, 50);
         cacheManager = (SimpleCacheManager) new CacheConfig(offline).cacheManager();
         cacheManager.afterPropertiesSet();
         cacheableMethods = findCacheableMethods();

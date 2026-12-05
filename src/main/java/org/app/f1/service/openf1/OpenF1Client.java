@@ -54,6 +54,26 @@ public class OpenF1Client {
         return Collections.emptyList();
     }
 
+    @Retry(name = RETRY_NAME, fallbackMethod = "getMeetingFallback")
+    @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getMeetingFallback")
+    @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getMeetingFallback")
+    public MeetingRequest getMeeting(int meetingKey) {
+        log.debug("Fetching meeting for key: {}", meetingKey);
+        return retrieveSingle(
+                OpenF1Endpoints.meetings,
+                Map.of("meeting_key", meetingKey),
+                new ParameterizedTypeReference<>() {
+                },
+                "Meeting not found with key: " + meetingKey
+        );
+    }
+
+    private MeetingRequest getMeetingFallback(int meetingKey, Throwable t) {
+        log.error("Fallback triggered for getMeeting(meetingKey={}): {}", meetingKey, t.getMessage());
+        throwIfApiUnavailable(t);
+        throw new ResourceNotFoundException("Meeting not found with key: " + meetingKey);
+    }
+
     @Retry(name = RETRY_NAME, fallbackMethod = "getSessionsFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getSessionsFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getSessionsFallback")

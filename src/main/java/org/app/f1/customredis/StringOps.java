@@ -27,8 +27,10 @@ public class StringOps<T> implements RedisCacheOps<T> {
 
     @Override
     public Cache.ValueWrapper get(String realKey) {
+        String json = fetchObjectAsJson(redisService, realKey);
+        if (json == null) return null; // cache miss: Spring then loads and puts the value
         JavaType listType = mapper.getTypeFactory().constructCollectionType(List.class, type);
-        return new SimpleValueWrapper(mapper.readValue(fetchObjectAsJson(redisService, realKey), listType));
+        return new SimpleValueWrapper(mapper.readValue(json, listType));
     }
 
     @Override

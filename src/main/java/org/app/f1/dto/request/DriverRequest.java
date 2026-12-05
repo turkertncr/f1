@@ -6,12 +6,13 @@ import org.app.f1.dto.EntityMapper;
 import org.app.f1.entities.Driver;
 import org.app.f1.entities.Team;
 
+import java.util.Locale;
+
 public record DriverRequest(
         @JsonProperty("broadcast_name") String broadcastName,
         @JsonProperty("country_code") String countryCode,
         @JsonProperty("driver_number") int driverNumber,
         @JsonProperty("first_name") String firstName,
-        @JsonProperty("full_name") String fullName,
         @JsonProperty("headshot_url") String headshotUrl,
         @JsonProperty("last_name") String lastName,
         @JsonProperty("name_acronym") String nameAcronym,
@@ -25,11 +26,15 @@ public record DriverRequest(
                 .broadcastName(broadcastName)
                 .countryCode(countryCode)
                 .firstName(firstName)
-                .fullName(fullName)
+                .fullName(getFullName())
                 .headshotUrl(headshotUrl)
                 .lastName(lastName)
-                .normalizedName(Driver.normalize(fullName()))
+                .normalizedName(Driver.normalize(getFullName()))
                 .build();
+    }
+
+    public String getFullName() {
+        return "%s %s".formatted(firstName, lastName);
     }
 
     public Team buildTeamEntity() {

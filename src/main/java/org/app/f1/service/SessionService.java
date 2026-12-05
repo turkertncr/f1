@@ -1,7 +1,6 @@
 package org.app.f1.service;
 
 import lombok.RequiredArgsConstructor;
-import org.app.f1.dto.response.MeetingResponse;
 import org.app.f1.dto.response.SessionResponse;
 import org.app.f1.entities.Meeting;
 import org.app.f1.entities.Session;
@@ -34,17 +33,14 @@ public class SessionService {
         List<Session> sessions = sessionRepo.findAllByMeeting_MeetingKey(meetingKey);
 
         if (sessions.isEmpty()) {
-            Meeting meeting = meetingRepo.findByMeetingKey(meetingKey)
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Meeting not found with key: " + meetingKey));
+            Meeting meeting = meetingService.findMeeting(meetingKey);
 
             sessions = openF1Client.getSessions(meeting);
 
             if (!sessions.isEmpty()) {
                 dataImportService.saveAllSessions(sessions);
             } else {
-                throw new ResourceNotFoundException(
-                        "No sessions found for meeting: " + meeting.getName() + " (key: " + meetingKey + ")");
+                throw new ResourceNotFoundException("No sessions found for meeting: " + meeting.getName() + " (key: " + meetingKey + ")");
             }
         }
         return sessions;
@@ -60,9 +56,7 @@ public class SessionService {
         if (sessionOptional.isEmpty()) {
             var sessionRequest = openF1Client.getSession(sessionKey);
 
-            Meeting meeting = meetingRepo.findByMeetingKey(sessionRequest.meetingKey())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Meeting not found with key: " + sessionRequest.meetingKey()));
+            Meeting meeting = meetingService.findMeeting(sessionRequest.meetingKey());
 
             Session session = sessionRequest.buildEntity(meeting);
             sessionRepo.save(session);

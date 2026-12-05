@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 import java.io.*;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -26,14 +27,21 @@ public class CustomRedisService {
     private Socket socket;
     private BufferedInputStream in;
 
+    private volatile long disabledUntil = 0;
+    private static final long COOLDOWN_MS = 30_000;
+
+    private final boolean enabled;
+
     public CustomRedisService(
+            @Value("${custom.redis.enabled:true}") boolean enabled,
             @Value("${custom.redis.host:127.0.0.1}") String host,
             @Value("${custom.redis.port:6379}") int port,
             @Value("${custom.redis.timeout-ms:2000}") int timeoutMs) {
+        this.enabled = enabled;
         this.host = host;
         this.port = port;
         this.timeoutMs = timeoutMs;
-        connectSocket();
+        if (enabled) connectSocket();
     }
 
     public CustomRedisService expireAfter(long duration, TimeUnit unit) {
@@ -41,17 +49,29 @@ public class CustomRedisService {
         return this;
     }
 
+    private void trip() {
+        disabledUntil = System.currentTimeMillis() + COOLDOWN_MS;
+    }
+
     private synchronized void connectSocket() {
+        Socket s = null;
         try {
-            this.socket = new Socket(host, port);
-            this.socket.setSoTimeout(timeoutMs);
-            this.socket.setKeepAlive(true);
-            this.in = new BufferedInputStream(socket.getInputStream(), 65536);
+            s = new Socket();
+            s.connect(new InetSocketAddress(host, port), timeoutMs);
+            s.setSoTimeout(timeoutMs);
+            s.setKeepAlive(true);
+            this.in = new BufferedInputStream(s.getInputStream(), 65536);
+            this.socket = s;
+            disabledUntil = 0;
             log.info("Connected to redis at {}:{}", host, port);
         } catch (IOException e) {
             log.error("failed to connect to redis at {}:{}: {}", host, port, e.getMessage());
+            if (s != null) {
+                try { s.close(); } catch (IOException ignored) { }
+            }
             this.socket = null;
             this.in = null;
+            trip();
         }
     }
 
@@ -74,6 +94,7 @@ public class CustomRedisService {
     }
 
     synchronized void sendRedis(byte[] cmd, List<Object> out) {
+        if (!enabled || System.currentTimeMillis() < disabledUntil) return;
         if (socket == null || socket.isClosed() || !socket.isConnected()) {
             reconnect();
         }
@@ -95,8 +116,7 @@ public class CustomRedisService {
     }
 
     private void retryBackoff(byte[] cmd, List<Object> out) {
-        log.info("retry");
-        int maxAttempts = 5;
+        int maxAttempts = 2;
         int delay = 50;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             reconnect();
@@ -120,6 +140,7 @@ public class CustomRedisService {
             }
         }
         log.error("redis unavailable after {} attempts, dropping command", maxAttempts);
+        trip();
     }
 
     private static void sleepQuietly(long millis) {

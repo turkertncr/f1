@@ -1,0 +1,1 @@
+ALTER TABLE race_session ADD COLUMN laps_loaded_at TIMESTAMP WITH TIME ZONE

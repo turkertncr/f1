@@ -32,6 +32,17 @@ public class MeetingService {
         return meetings;
     }
 
+    public Meeting findMeeting(int meetingKey) {
+        return meetingRepo.findByMeetingKey(meetingKey).orElseGet(() -> {
+            // Load the whole year, not just this meeting: loadAllByYear treats any
+            // stored meeting as "year already loaded", so saving one would hide the rest.
+            int year = openF1Client.getMeeting(meetingKey).year();
+            loadAllByYear(year);
+            return meetingRepo.findByMeetingKey(meetingKey)
+                    .orElseThrow(() -> new ResourceNotFoundException("Meeting not found with key: " + meetingKey));
+        });
+    }
+
     @Cacheable(value = "meeting_responses", key = "#year", unless = "#result.isEmpty()")
     public List<MeetingResponse> getMeetingResponse(int year) {
         return loadAllByYear(year).stream().map(MeetingResponse::fromEntity).toList();

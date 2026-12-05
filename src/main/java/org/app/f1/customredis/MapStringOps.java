@@ -39,7 +39,9 @@ public class MapStringOps<K, V> implements RedisCacheOps<Map<K, V>> {
 
     @Override
     public Cache.ValueWrapper get(String realKey) {
-        return new SimpleValueWrapper(MAPPER.readValue(fetchObjectAsJson(redisService, realKey), mapType));
+        String json = fetchObjectAsJson(redisService, realKey);
+        if (json == null) return null; // cache miss
+        return new SimpleValueWrapper(MAPPER.readValue(json, mapType));
     }
 
     @Override

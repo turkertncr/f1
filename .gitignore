@@ -39,3 +39,5 @@ CLAUDE.md
 **/application-local.properties
 .claude
 ./src/test
+_boot_out.log
+backup.dump
