@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+.env
+.env.*
+.claude
+.vscode
+*.log
+*.md
+Dockerfile
+.dockerignore
