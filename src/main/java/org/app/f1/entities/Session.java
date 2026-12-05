@@ -45,6 +45,9 @@ public class Session {
     @Column(nullable = false)
     private String sessionName;
 
+    @Column(name = "is_cancelled", nullable = false)
+    private boolean cancelled;
+
     @ManyToMany
     @JoinTable(
             name = "session_drivers",

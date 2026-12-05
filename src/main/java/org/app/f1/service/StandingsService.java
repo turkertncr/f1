@@ -61,7 +61,8 @@ public class StandingsService {
 
         int sessionKey = sessionService.getLastSessionKeyByYear(year);
         List<DriverStandings> standings = loadStandings(
-                driverStandingsRepo, sessionKey, "driver", () -> openF1Client.getDriversStandings(sessionKey));
+                driverStandingsRepo, sessionKey, "driver",
+                () -> openF1Client.getDriversStandings(sessionKey));
 
         Map<Integer, Driver> driverMap = getDriverMap(year);
 
@@ -112,7 +113,9 @@ public class StandingsService {
         List<Session> sessions = sessionService.getRaceSessionsByYear(year);
         Map<Integer, Driver> driverMap = new HashMap<>(getDriverMap(year));
 
-        var raceStandings = loadRaceStandings(sessions.stream().map(Session::getSessionKey).toList());
+        var raceStandings = loadRaceStandings(sessions.stream()
+                .filter(s -> !s.isCancelled())
+                .map(Session::getSessionKey).toList());
 
         List<ProgressionResponse> responses = new ArrayList<>(sessions.size());
         for (int i = 0; i < sessions.size(); i++) {
