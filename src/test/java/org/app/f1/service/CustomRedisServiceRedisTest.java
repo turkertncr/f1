@@ -43,7 +43,7 @@ class CustomRedisServiceRedisTest {
 
     @BeforeEach
     void setUp() {
-        service = new CustomRedisService(true, HOST, PORT, 2000).expireAfter(60, TimeUnit.SECONDS);
+        service = new CustomRedisService(true, HOST, PORT, 2000, "").expireAfter(60, TimeUnit.SECONDS);
     }
 
     @AfterEach

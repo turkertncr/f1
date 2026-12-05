@@ -16,13 +16,17 @@ services:
 
   redis:
     build:
-      context: ../c/redis-clone
-      dockerfile: Dockerfile
+      context: ../c/redis-clone/redis-clone-build
+      dockerfile: ../Dockerfile
     restart: unless-stopped
     command: ["/etc/redis/redis.conf"]
+    ports:
+      - "127.0.0.1:6379:6379"
     volumes:
       - ./redis/redis.conf:/etc/redis/redis.conf:ro
       - redis_data:/data
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Redis password required}
     healthcheck:
       test: [ "CMD-SHELL", "echo PING | redis_cli | grep -q PONG" ]
       interval: 30s
@@ -42,6 +46,7 @@ services:
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:5173}
       CUSTOM_REDIS_HOST: redis
       CUSTOM_REDIS_PORT: 6379
+      CUSTOM_REDIS_AUTH: ${REDIS_PASSWORD:?Redis password required}
     depends_on:
       db:
         condition: service_healthy

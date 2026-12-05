@@ -37,7 +37,7 @@ final class RedisTestSupport {
 
     /** Short TTL so stray test keys expire on their own. */
     static CustomRedisService newService() {
-        return new CustomRedisService(true, HOST, PORT, 2000).expireAfter(60, TimeUnit.SECONDS);
+        return new CustomRedisService(true, HOST, PORT, 2000, "").expireAfter(60, TimeUnit.SECONDS);
     }
 
     /** Unique per call, so parallel or repeated runs never share state. */

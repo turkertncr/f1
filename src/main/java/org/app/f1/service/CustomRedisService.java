@@ -23,6 +23,7 @@ public class CustomRedisService {
     private final int port;
     private final int timeoutMs;
     private long ttl = -1;
+    private final String pass;
 
     private Socket socket;
     private BufferedInputStream in;
@@ -36,11 +37,13 @@ public class CustomRedisService {
             @Value("${custom.redis.enabled:true}") boolean enabled,
             @Value("${custom.redis.host:127.0.0.1}") String host,
             @Value("${custom.redis.port:6379}") int port,
-            @Value("${custom.redis.timeout-ms:2000}") int timeoutMs) {
+            @Value("${custom.redis.timeout-ms:2000}") int timeoutMs,
+            @Value("${custom.redis.auth:}") String pass) {
         this.enabled = enabled;
         this.host = host;
         this.port = port;
         this.timeoutMs = timeoutMs;
+        this.pass = pass;
         if (enabled) connectSocket();
     }
 
@@ -64,13 +67,47 @@ public class CustomRedisService {
             this.socket = s;
             disabledUntil = 0;
             log.info("Connected to redis at {}:{}", host, port);
+            authenticate();
         } catch (IOException e) {
             log.error("failed to connect to redis at {}:{}: {}", host, port, e.getMessage());
-            if (s != null) {
-                try { s.close(); } catch (IOException ignored) { }
+            try {
+                s.close();
+            } catch (IOException ignored) {
             }
             this.socket = null;
             this.in = null;
+            trip();
+        }
+    }
+
+    private void authenticate() {
+        if (pass == null || pass.isBlank())
+            return;
+        byte[] auth = RespUtil.encodeArray(List.of("AUTH", pass));
+        var out = new ArrayList<>();
+        send(auth, out);
+        if (out.isEmpty()) return;
+        var response = out.get(0);
+        if (response instanceof RespUtil.RedisError re) {
+            log.error("redis AUTH failed: {}", re.message());
+            close();
+            trip();
+        }
+    }
+
+    private void send(byte[] cmd, List<Object> out) {
+        if (socket == null || socket.isClosed() || !socket.isConnected()) {
+            return;
+        }
+        try {
+            socket.getOutputStream().write(cmd);
+            socket.getOutputStream().flush();
+
+            Object reply = RespUtil.decodeResp(socket.getInputStream());
+            out.add(reply);
+        } catch (IOException e) {
+            log.error("redis I/O error: {}", e.getMessage());
+            close();
             trip();
         }
     }
