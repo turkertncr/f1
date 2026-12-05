@@ -38,8 +38,8 @@ public class DataImportService {
 
     public void saveAllSessions(List<Session> list) {
         String sql = """
-                insert into race_session (session_key, meeting_id, date_start, date_end, type, session_name)
-                values (?, ?, ?, ?, ?, ?)
+                insert into race_session (session_key, meeting_id, date_start, date_end, type, session_name, is_cancelled)
+                values (?, ?, ?, ?, ?, ?, ?)
                 on conflict (session_key) do nothing""";
         genericRepo.batchInsertIgnore(sql, list, (ps, session) -> {
             ps.setInt(1, session.getSessionKey());
@@ -48,6 +48,7 @@ public class DataImportService {
             ps.setObject(4, session.getDateEnd().atOffset(ZoneOffset.UTC));
             ps.setString(5, session.getType().name());
             ps.setString(6, session.getSessionName());
+            ps.setBoolean(7, session.isCancelled());
         });
     }
 

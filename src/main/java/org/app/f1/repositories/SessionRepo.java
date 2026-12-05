@@ -20,7 +20,7 @@ public interface SessionRepo extends JpaRepository<Session, Long> {
     @EntityGraph(attributePaths = {"meeting"})
     Optional<Session> findBySessionKey(int sessionKey);
 
-    Optional<Session> findFirstByMeeting_YearAndDateEndLessThanEqualOrderByDateEndDesc(int year, Instant now);
+    Optional<Session> findFirstByMeeting_YearAndCancelledFalseAndDateEndLessThanEqualOrderByDateEndDesc(int year, Instant now);
 
     List<Session> findAllByMeeting_Year(int meetingYear);
 
@@ -36,6 +36,7 @@ public interface SessionRepo extends JpaRepository<Session, Long> {
               AND s.type = org.app.f1.entities.SessionType.Race
               AND s.sessionName = 'Race'
               AND s.dateEnd < :now
+              AND s.cancelled = false
             ORDER BY s.dateStart""")
     List<Session> findFinishedRacesByYear(@Param("year") int year, @Param("now") Instant now);
 
@@ -45,6 +46,6 @@ public interface SessionRepo extends JpaRepository<Session, Long> {
     void markLapsLoaded(@Param("sessionKey") int sessionKey, @Param("loadedAt") Instant loadedAt);
 
     default Optional<Session> findLastSessionKeyByYear(int year) {
-        return findFirstByMeeting_YearAndDateEndLessThanEqualOrderByDateEndDesc(year, Instant.now());
+        return findFirstByMeeting_YearAndCancelledFalseAndDateEndLessThanEqualOrderByDateEndDesc(year, Instant.now());
     }
 }

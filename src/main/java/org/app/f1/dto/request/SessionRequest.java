@@ -14,7 +14,8 @@ public record SessionRequest(
         @JsonProperty("session_name") String sessionName,
         @JsonProperty("session_type") String sessionType,
         @JsonProperty("date_start") Instant dateStart,
-        @JsonProperty("date_end") Instant dateEnd
+        @JsonProperty("date_end") Instant dateEnd,
+        @JsonProperty("is_cancelled") Boolean isCancelled
 ) implements EntityMapper<Session> {
 
     @Override
@@ -33,6 +34,7 @@ public record SessionRequest(
                 .type(type)
                 .dateStart(dateStart)
                 .dateEnd(dateEnd)
+                .cancelled(Boolean.TRUE.equals(isCancelled))
                 .build();
     }
 
