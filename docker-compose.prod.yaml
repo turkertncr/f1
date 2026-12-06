@@ -1,0 +1,26 @@
+services:
+  redis:
+    image: ghcr.io/turkertncr/redis-clone:1.0
+    build: !reset null
+    ports: !reset []
+    volumes: !reset [redis_data:/data]
+    command: !reset []
+  app:
+    ports: !reset []
+    environment:
+      CORS_ALLOWED_ORIGIN: https://${DOMAIN}
+  frontend:
+    ports: !reset []
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN required}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [frontend]
+
+volumes:
+  caddy_data:

@@ -12,19 +12,26 @@ import org.app.f1.service.openf1.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
-public class LocationService {
+public class LocationService implements SingleFlightLoader<LocationResponse> {
 
     private final OpenF1Client openF1Client;
     private final LocationRepo locationRepo;
     private final LapService lapService;
     private final SessionService sessionService;
     private final DataImportService dataImportService;
+    private final ConcurrentHashMap<String, CompletableFuture<List<LocationResponse>>> inFlight = new ConcurrentHashMap<>();
 
     @Cacheable(value = "locations", key = "#sessionKey + ':' + #driverNumber + ':' + #lapNumber", unless = "#result.isEmpty()")
     public List<LocationResponse> loadLocations(int sessionKey, int driverNumber, int lapNumber) {
+        return loadData(sessionKey, driverNumber, lapNumber, inFlight);
+    }
+
+    public List<LocationResponse> doLoadLocations(int sessionKey, int driverNumber, int lapNumber) {
         var lap = lapService.getLap(sessionKey, driverNumber, lapNumber);
         Lap.TimeWindow window = lap.timeWindow().orElseThrow(() -> new ResourceNotFoundException(
                 "Lap " + lapNumber + " of driver " + driverNumber + " has no start time or duration, "
@@ -45,5 +52,10 @@ public class LocationService {
         List<Location> fetched = requests.stream().map(r -> r.buildEntity(session)).toList();
         dataImportService.saveAllLocations(fetched);
         return fetched.stream().map(LocationResponse::fromEntity).toList();
+    }
+
+    @Override
+    public List<LocationResponse> doFlightTask(int sessionKey, int driverNumber, int lapNumber) {
+        return doLoadLocations(sessionKey, driverNumber, lapNumber);
     }
 }

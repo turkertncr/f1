@@ -1,0 +1,9 @@
+# DOMAIN comes from the caddy container's environment (docker-compose.prod.yaml).
+# Caddy fetches and renews the Let's Encrypt certificate for it on its own, so
+# the domain's DNS A record must point at this server and ports 80/443 must be open.
+{$DOMAIN} {
+	encode gzip zstd
+
+	# nginx in the frontend container serves the SPA and proxies /api to the app.
+	reverse_proxy frontend:80
+}

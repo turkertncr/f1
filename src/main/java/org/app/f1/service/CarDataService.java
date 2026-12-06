@@ -18,21 +18,28 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class CarDataService {
+public class CarDataService implements SingleFlightLoader<CarData> {
 
     private final CarDataRepo carDataRepo;
     private final SessionService sessionService;
     private final LapService lapService;
     private final OpenF1Client openF1Client;
     private final DataImportService dataImportService;
+    private final ConcurrentHashMap<String, CompletableFuture<List<CarData>>> inFlight = new ConcurrentHashMap<>();
 
+    @Cacheable(value = "car_data", key = "#sessionKey + ':' + #driverNumber + ':' + #lapNumber", unless = "#result.isEmpty()")
     public List<CarData> loadCarDataByLap(int sessionKey, int driverNumber, int lapNumber) {
+        return loadData(sessionKey, driverNumber, lapNumber, inFlight);
+    }
 
+    public List<CarData> doLoadCarDataByLap(int sessionKey, int driverNumber, int lapNumber) {
         Lap lap = lapService.getLap(sessionKey, driverNumber, lapNumber);
         Lap.TimeWindow window = lap.timeWindow().orElseThrow(() -> new ResourceNotFoundException(
                 "Lap " + lapNumber + " of driver " + driverNumber + " has no start time or duration, "
@@ -57,6 +64,11 @@ public class CarDataService {
 
         dataImportService.saveAllCarData(carData);
         return interpolateCarData(carData, lapStart, lapEnd);
+    }
+
+    @Override
+    public List<CarData> doFlightTask(int sessionKey, int driverNumber, int lapNumber) {
+        return doLoadCarDataByLap(sessionKey, driverNumber, lapNumber);
     }
 
     private static final Duration EDGE_PADDING = Duration.ofSeconds(1);
