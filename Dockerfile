@@ -4,7 +4,7 @@ WORKDIR /build
 # Cache Maven deps before copying source
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
-RUN ./mvnw dependency:go-offline -q
+RUN chmod +x mvnw && ./mvnw dependency:go-offline -q
 
 COPY src/ src/
 RUN ./mvnw clean package -DskipTests -q
