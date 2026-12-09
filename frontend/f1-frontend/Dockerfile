@@ -12,6 +12,8 @@ RUN npm ci
 # so the browser only ever talks to one origin and CORS is not involved.
 ARG VITE_BACKEND_URL=/api/v1
 ENV VITE_BACKEND_URL=$VITE_BACKEND_URL
+# .env is excluded by .dockerignore, so every VITE_* value needs an ARG here.
+ARG VITE_APP_TITLE=Slipmetric
 ENV VITE_APP_TITLE=$VITE_APP_TITLE
 
 COPY . .
