@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { X, Trash2 } from 'lucide-react';
 import { getCarData, getDelta } from '../services/api';
-import ComparativeTrackMap from './TrackDashboard';
+import ComparativeTrackMap, { type TrackLap } from './TrackDashboard';
 import type {Driver, CarData, TimedLap, Delta} from '../types';
 import { Card, CardHeader, ColorSwatch, LoadingState, Spinner } from './ui';
 import { formatLapTime } from './charts/scale';
@@ -404,11 +404,16 @@ export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, on
         data: dataMap[`${e.selectionId}-${e.lap.lap_number}`].carData.map(d => d.brake ? 1 : 0)
     })), [validEntries, dataMap, makeLabel]);
 
-    const driversForMap = useMemo(() => validEntries.map(e => ({
+    // Order matches the delta request: entries[0] is the reference
+    const lapsForMap = useMemo<TrackLap[]>(() => entries.map(e => ({
         driver_number: e.driver.driver_number,
+        lap_number: e.lap.lap_number,
         color: e.color,
-        speeds: dataMap[`${e.selectionId}-${e.lap.lap_number}`].carData.map(d => d.speed ?? 0)
-    })), [validEntries, dataMap]);
+        label: makeLabel(e),
+    })), [entries, makeLabel]);
+
+    // Ignore a delta that belongs to an older selection
+    const deltaForMap = delta?.key === `${sessionKey}:${deltaKey}` ? delta.data : null;
 
     const isLoading = entries.some(e => {
         const key = `${e.selectionId}-${e.lap.lap_number}`;
@@ -466,7 +471,9 @@ export default function ComparisonPanel({ sessionKey, entries, onRemoveEntry, on
                                 sessionKey={parseInt(sessionKey)}
                                 baseDriverNumber={validEntries[0].driver.driver_number}
                                 baseLapNumber={validEntries[0].lap.lap_number}
-                                driversData={driversForMap}
+                                laps={lapsForMap}
+                                delta={deltaForMap}
+                                hoveredPct={hoveredPct}
                             />
                         ) : (
                             <LoadingState label="Loading telemetry…" className="" />

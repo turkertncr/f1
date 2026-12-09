@@ -1,4 +1,4 @@
-package org.app.f1.service.openf1;
+package org.app.f1.service.external;
 
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -11,6 +11,7 @@ import org.app.f1.dto.request.*;
 import org.app.f1.entities.*;
 import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.exception.ServiceUnavailableException;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -32,6 +33,7 @@ public class OpenF1Client {
     private static final String RATE_LIMITER_NAME = "openF1RateLimiter";
     private static final String CIRCUIT_BREAKER_NAME = "openF1CircuitBreaker";
 
+    @Qualifier("openF1RestClient")
     private final RestClient restClient;
 
     @Retry(name = RETRY_NAME, fallbackMethod = "getMeetingsFallback")
@@ -40,7 +42,7 @@ public class OpenF1Client {
     public List<Meeting> getMeetings(int year) {
         log.debug("Fetching meetings for year: {}", year);
         return fetchAndMap(
-                OpenF1Endpoints.meetings,
+                Endpoints.meetings,
                 Map.of("year", year),
                 new ParameterizedTypeReference<>() {
                 },
@@ -60,7 +62,7 @@ public class OpenF1Client {
     public MeetingRequest getMeeting(int meetingKey) {
         log.debug("Fetching meeting for key: {}", meetingKey);
         return retrieveSingle(
-                OpenF1Endpoints.meetings,
+                Endpoints.meetings,
                 Map.of("meeting_key", meetingKey),
                 new ParameterizedTypeReference<>() {
                 },
@@ -80,7 +82,7 @@ public class OpenF1Client {
     public List<Session> getSessions(Meeting meeting) {
         log.debug("Fetching sessions for meeting: {} (key: {})", meeting.getName(), meeting.getMeetingKey());
         return fetchAndMap(
-                OpenF1Endpoints.sessions,
+                Endpoints.sessions,
                 Map.of("meeting_key", meeting.getMeetingKey()),
                 new ParameterizedTypeReference<List<SessionRequest>>() {
                 },
@@ -100,7 +102,7 @@ public class OpenF1Client {
     public List<Session> getSessionsByYear(int year, Map<Integer, Meeting> meetingsByKey) {
         log.debug("Fetching sessions for year: {}", year);
         List<SessionRequest> requests = retrieveList(
-                OpenF1Endpoints.sessions,
+                Endpoints.sessions,
                 Map.of("year", year),
                 new ParameterizedTypeReference<>() {
                 }
@@ -123,7 +125,7 @@ public class OpenF1Client {
     public List<Result> getResults(Session session) {
         log.debug("Fetching results for session: {} (key: {})", session.getSessionName(), session.getSessionKey());
         return fetchAndMap(
-                OpenF1Endpoints.result,
+                Endpoints.result,
                 Map.of("session_key", session.getSessionKey()),
                 new ParameterizedTypeReference<>() {
                 },
@@ -143,7 +145,7 @@ public class OpenF1Client {
     public List<Driver> getDrivers(Session session) {
         log.debug("Fetching drivers for session: {}", session.getSessionKey());
         return fetchAndMap(
-                OpenF1Endpoints.drivers,
+                Endpoints.drivers,
                 Map.of("session_key", session.getSessionKey()),
                 new ParameterizedTypeReference<>() {
                 },
@@ -163,7 +165,7 @@ public class OpenF1Client {
     public List<Stint> getStints(Session session, int driverNumber) {
         log.debug("Fetching stint requests for session: {}, driver: {}", session.getSessionKey(), driverNumber);
         return fetchAndMap(
-                OpenF1Endpoints.stints,
+                Endpoints.stints,
                 Map.of("session_key", session.getSessionKey(), "driver_number", driverNumber),
                 new ParameterizedTypeReference<List<StintRequest>>() {
                 },
@@ -183,7 +185,7 @@ public class OpenF1Client {
     public List<DriverRequest> getDriverRequests(Session session) {
         log.debug("Fetching driver requests for session: {}", session.getSessionKey());
         return retrieveList(
-                OpenF1Endpoints.drivers,
+                Endpoints.drivers,
                 Map.of("session_key", session.getSessionKey()),
                 new ParameterizedTypeReference<>() {
                 }
@@ -202,7 +204,7 @@ public class OpenF1Client {
     public SessionRequest getSession(int sessionKey) {
         log.debug("Fetching session for key: {}", sessionKey);
         return retrieveSingle(
-                OpenF1Endpoints.sessions,
+                Endpoints.sessions,
                 Map.of("session_key", sessionKey),
                 new ParameterizedTypeReference<>() {
                 },
@@ -222,7 +224,7 @@ public class OpenF1Client {
     public List<LapRequest> getLaps(int sessionKey, int driverNumber) {
         log.debug("Fetching lap requests for session: {}, driver: {}", sessionKey, driverNumber);
         return retrieveList(
-                OpenF1Endpoints.laps,
+                Endpoints.laps,
                 Map.of("session_key", sessionKey, "driver_number", driverNumber),
                 new ParameterizedTypeReference<>() {
                 }
@@ -241,7 +243,7 @@ public class OpenF1Client {
     public List<LapRequest> getAllLaps(int sessionKey) {
         log.debug("Fetching lap requests for session: {}", sessionKey);
         return retrieveList(
-                OpenF1Endpoints.laps,
+                Endpoints.laps,
                 Map.of("session_key", sessionKey),
                 new ParameterizedTypeReference<>() {
                 }
@@ -265,7 +267,7 @@ public class OpenF1Client {
         params.put("date>", lapStart);
         params.put("date<", lapEnd);
         return retrieveList(
-                OpenF1Endpoints.car_data,
+                Endpoints.car_data,
                 params,
                 new ParameterizedTypeReference<>() {
                 }
@@ -284,7 +286,7 @@ public class OpenF1Client {
     public List<CarDataRequest> getAllCarData(int sessionKey, int driverNumber) {
         log.debug("Fetching car data for session: {}, driver: {}", sessionKey, driverNumber);
         return retrieveList(
-                OpenF1Endpoints.car_data,
+                Endpoints.car_data,
                 Map.of("session_key", sessionKey, "driver_number", driverNumber),
                 new ParameterizedTypeReference<>() {
                 }
@@ -308,7 +310,7 @@ public class OpenF1Client {
         params.put("date>", dateStart);
         params.put("date<", dateEnd);
         return retrieveList(
-                OpenF1Endpoints.location,
+                Endpoints.location,
                 params,
                 new ParameterizedTypeReference<>() {
                 }
@@ -322,7 +324,7 @@ public class OpenF1Client {
         log.debug("Fetching team standings for session: {}",
                 sessionKey);
         return retrieveList(
-                OpenF1Endpoints.teams_standings,
+                Endpoints.teams_standings,
                 Map.of("session_key", sessionKey),
                 new
                         ParameterizedTypeReference<List<TeamStandings>>() {}
@@ -336,7 +338,7 @@ public class OpenF1Client {
         log.debug("Fetching driver standings for session: {}",
                 sessionKey);
         return retrieveList(
-                OpenF1Endpoints.drivers_standings,
+                Endpoints.drivers_standings,
                 Map.of("session_key", sessionKey),
                 new
                         ParameterizedTypeReference<List<DriverStandings>>() {}
@@ -356,7 +358,7 @@ public class OpenF1Client {
         log.debug("Fetching driver standings for range {} - {}",
                 sessionStart, sessionEnd);
         return retrieveList(
-                OpenF1Endpoints.drivers_standings,
+                Endpoints.drivers_standings,
                 Map.of("session_key>", sessionStart, "session_key<", sessionEnd),
                 new ParameterizedTypeReference<>() {}
         );
@@ -381,7 +383,7 @@ public class OpenF1Client {
     public List<Session> getSessionsByYear(int year) {
         log.debug("Fetching all sessions in the year {}", year);
         return retrieveList(
-                OpenF1Endpoints.sessions,
+                Endpoints.sessions,
                 Map.of("year", year),
                 new ParameterizedTypeReference<>() {
                 }
@@ -434,7 +436,8 @@ public class OpenF1Client {
 
     private <T> T retrieve(String path, Map<String, Object> params, ParameterizedTypeReference<T> typeRef) {
         try {
-            return restClient.get()
+            return restClient
+                    .get()
                     .uri(uriBuilder -> {
                         var builder = UriComponentsBuilder.fromUri(uriBuilder.build()).path(path);
                         params.forEach((k, v) -> {

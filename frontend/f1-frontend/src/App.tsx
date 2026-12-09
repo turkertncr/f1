@@ -42,7 +42,7 @@ export default function App() {
         <div className="max-w-[1280px] mx-auto px-4 h-14 flex items-center gap-6">
           <button onClick={handleBack} className="flex items-center gap-2 font-bold tracking-tight cursor-pointer shrink-0">
             <span className="w-2.5 h-2.5 rounded-[2px] bg-accent" />
-            F1 Data
+            {import.meta.env.VITE_APP_TITLE}
           </button>
           <nav className="flex gap-0.5 overflow-x-auto">
             {NAV.map(n => (
@@ -91,6 +91,7 @@ export default function App() {
           {view === 'cardata' && selectedSession && (
             <CarDataDashboard
               sessionKey={selectedSession.sessionKey}
+              sessionType={selectedSession.sessionType}
               meetingName={selectedSession.meetingName}
               sessionName={selectedSession.sessionName}
               onBack={handleBackToResults}

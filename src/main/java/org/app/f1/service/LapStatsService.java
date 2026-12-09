@@ -166,7 +166,6 @@ public class LapStatsService {
         var t2 = ref.marks();
 
         List<Double> stream = new ArrayList<>();
-
         for (int i = 0; i < t1.size(); i++) {
             var refDist = mapDistance(Math.min(i * STEP, other.total()), other.bounds(), ref.bounds());
             int lastMark = t2.size() - 2;
@@ -223,8 +222,7 @@ public class LapStatsService {
         var next = lapService.getLap(sessionKey, driverNumber, lap.getLapNumber() + 1);
         try {
             return next.getLapStart();
-        } catch (ResourceNotFoundException ignored) {
-        }
+        } catch (ResourceNotFoundException ignored) {}
         return lap.getLapStart().plusMillis(Math.round(lap.getDuration() * 1000));
     }
 

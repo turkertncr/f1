@@ -18,6 +18,7 @@ import wetTyre from '../../assets/WET.svg';
 
 interface Props {
     sessionKey: string;
+    sessionType: string;
     meetingName: string;
     sessionName: string;
     onBack: () => void;
@@ -491,12 +492,15 @@ function SelectionItem({ sessionKey, drivers, selection, onUpdate, onRemove, can
 }
 
 // ── Main Dashboard ───────────────────────────────────────────────────────────
-export default function CarDataDashboard({ sessionKey, meetingName, sessionName, onBack }: Props) {
+export default function CarDataDashboard({ sessionKey, sessionType, meetingName, sessionName, onBack }: Props) {
     const [drivers, setDrivers] = useState<Driver[]>([]);
     const [loadingDrivers, setLoadingDrivers] = useState(true);
 
+    // OpenF1 reports both Race and Sprint sessions with session_type "Race"
+    const isRaceSession = sessionType.toLowerCase() === 'race';
+
     const [paceData, setPaceData] = useState<Pace[]>([]);
-    const [loadingPace, setLoadingPace] = useState(true);
+    const [loadingPace, setLoadingPace] = useState(isRaceSession);
 
     const [selections, setSelections] = useState<Selection[]>([{ id: '1', driver: null, color: '#e50000' }]);
     const [fetchedData, setFetchedData] = useState<Record<string, FetchState>>({});
@@ -520,13 +524,14 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
 
     // Fetch pace data; loadingPace starts true, sessionKey is fixed for the component's lifetime
     useEffect(() => {
+        if (!isRaceSession) return;
         const controller = new AbortController();
         getPace(parseInt(sessionKey), controller.signal)
             .then(data => setPaceData(data))
             .catch(() => {})
             .finally(() => { if (!controller.signal.aborted) setLoadingPace(false); });
         return () => controller.abort();
-    }, [sessionKey]);
+    }, [sessionKey, isRaceSession]);
 
     const handleDataLoaded = useCallback((id: string, data: FetchState) => {
         setFetchedData(prev => ({ ...prev, [id]: data }));
@@ -818,7 +823,7 @@ export default function CarDataDashboard({ sessionKey, meetingName, sessionName,
             )}
 
             {/* Race Pace Chart */}
-            <RacePaceChart paceData={paceData} loading={loadingPace} />
+            {isRaceSession && <RacePaceChart paceData={paceData} loading={loadingPace} />}
 
             {/* Telemetry Popup Modal */}
             <AnimatePresence>

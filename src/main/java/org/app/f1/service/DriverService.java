@@ -12,7 +12,7 @@ import org.app.f1.repositories.DriverRepo;
 import org.app.f1.repositories.DriverEntryRepo;
 import org.app.f1.repositories.SessionRepo;
 import org.app.f1.repositories.TeamRepo;
-import org.app.f1.service.openf1.OpenF1Client;
+import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

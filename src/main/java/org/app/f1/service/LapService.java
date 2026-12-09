@@ -7,7 +7,7 @@ import org.app.f1.entities.*;
 import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.repositories.LapRepo;
 import org.app.f1.repositories.SessionRepo;
-import org.app.f1.service.openf1.OpenF1Client;
+import org.app.f1.service.external.OpenF1Client;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

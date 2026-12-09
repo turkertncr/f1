@@ -12,17 +12,28 @@ import java.time.Duration;
 @Configuration
 public class RestClientConfig {
 
-    @Bean
-    RestClient openF1RestClient(RestClient.Builder builder, @Value("${openf1.base-url}") String base) {
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(10))
-                        .build());
-        requestFactory.setReadTimeout(Duration.ofSeconds(30));
+    private JdkClientHttpRequestFactory requestFactory(Duration connect, Duration read) {
+        var factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(connect).build());
+        factory.setReadTimeout(read);
+        return factory;
+    }
 
-        return builder
+    @Bean
+    RestClient openF1RestClient(RestClient.Builder builder, @Value("${openf1.base-url}") String
+            base) {
+        return builder.clone()
                 .baseUrl(base)
-                .requestFactory(requestFactory)
+                .requestFactory(requestFactory(Duration.ofSeconds(10), Duration.ofSeconds(30)))
+                .build();
+    }
+
+    @Bean
+    RestClient multiViewerRestClient(RestClient.Builder builder, @Value("${multiviewer.base-url}")
+    String base) {
+        return builder.clone()
+                .baseUrl(base)
+                .requestFactory(requestFactory(Duration.ofSeconds(10), Duration.ofSeconds(30)))
                 .build();
     }
 }

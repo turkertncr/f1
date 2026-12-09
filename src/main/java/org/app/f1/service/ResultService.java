@@ -8,7 +8,7 @@ import org.app.f1.entities.Result;
 import org.app.f1.entities.Session;
 import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.repositories.ResultRepo;
-import org.app.f1.service.openf1.OpenF1Client;
+import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;

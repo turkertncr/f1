@@ -1,6 +1,6 @@
-package org.app.f1.service.openf1;
+package org.app.f1.service.external;
 
-public class OpenF1Endpoints {
+public class Endpoints {
     public static final String drivers = "/drivers";
     public static final String laps = "/laps";
     public static final String location = "/location";

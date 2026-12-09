@@ -12,7 +12,7 @@ import type {
   DriverStanding,
   TeamStanding,
   DriverProgressionRound,
-  Delta
+  Delta, Circuit
 } from '../types';
 
 // Backend API URL
@@ -125,6 +125,11 @@ export const getDriverProgression = async (year: number, signal?: AbortSignal): 
   const response = await backendApi.get<DriverProgressionRound[]>(`/standings/drivers/progression?year=${year}`, { signal });
   return response.data;
 };
+
+export const getCircuit = async (sessionKey: number, signal?: AbortSignal):
+    Promise<Circuit> =>
+    (await backendApi.get<Circuit>(`/circuits?sessionKey=${sessionKey}`, { signal
+    })).data;
 
 export const getDelta = async (sessionKey: number, driverNumbers: number[], lapNumbers: number[], signal?: AbortSignal): Promise<Delta> => {
   const params = new URLSearchParams();

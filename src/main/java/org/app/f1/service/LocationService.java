@@ -8,7 +8,7 @@ import org.app.f1.entities.Location;
 import org.app.f1.entities.Session;
 import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.repositories.LocationRepo;
-import org.app.f1.service.openf1.OpenF1Client;
+import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import java.util.List;

@@ -10,13 +10,12 @@ import org.app.f1.repositories.DriverStandingsRepo;
 import org.app.f1.repositories.StandingsRepo;
 import org.app.f1.repositories.TeamRepo;
 import org.app.f1.repositories.TeamStandingsRepo;
-import org.app.f1.service.openf1.OpenF1Client;
+import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 

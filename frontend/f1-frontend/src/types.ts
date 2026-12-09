@@ -23,6 +23,22 @@ export interface Driver {
   country_code: string;
 }
 
+export interface Corner {
+  number: number;
+  angle: number;
+  length: number;
+  trackPosition: { x: number; y: number }
+}
+
+export interface Circuit {
+  circuit_key: number;
+  year: number;
+  rotation: number;
+  x: number[];
+  y: number[];
+  corners: Corner[]
+}
+
 export interface Result {
   dnf: boolean;
   dns: boolean;

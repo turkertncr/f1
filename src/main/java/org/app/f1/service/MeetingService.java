@@ -5,7 +5,7 @@ import org.app.f1.dto.response.MeetingResponse;
 import org.app.f1.entities.Meeting;
 import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.repositories.MeetingRepo;
-import org.app.f1.service.openf1.OpenF1Client;
+import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
