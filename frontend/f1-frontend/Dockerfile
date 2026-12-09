@@ -12,6 +12,7 @@ RUN npm ci
 # so the browser only ever talks to one origin and CORS is not involved.
 ARG VITE_BACKEND_URL=/api/v1
 ENV VITE_BACKEND_URL=$VITE_BACKEND_URL
+ENV VITE_APP_TITLE=$VITE_APP_TITLE
 
 COPY . .
 RUN npm run build
