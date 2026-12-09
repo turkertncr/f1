@@ -20,8 +20,7 @@ public class RestClientConfig {
     }
 
     @Bean
-    RestClient openF1RestClient(RestClient.Builder builder, @Value("${openf1.base-url}") String
-            base) {
+    RestClient openF1RestClient(RestClient.Builder builder, @Value("${openf1.base-url}") String base) {
         return builder.clone()
                 .baseUrl(base)
                 .requestFactory(requestFactory(Duration.ofSeconds(10), Duration.ofSeconds(30)))
@@ -29,8 +28,7 @@ public class RestClientConfig {
     }
 
     @Bean
-    RestClient multiViewerRestClient(RestClient.Builder builder, @Value("${multiviewer.base-url}")
-    String base) {
+    RestClient multiViewerRestClient(RestClient.Builder builder, @Value("${multiviewer.base-url}") String base) {
         return builder.clone()
                 .baseUrl(base)
                 .requestFactory(requestFactory(Duration.ofSeconds(10), Duration.ofSeconds(30)))

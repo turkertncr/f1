@@ -6,6 +6,9 @@ COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 RUN chmod +x mvnw && ./mvnw dependency:go-offline -q
 
+# lombok.config makes Lombok copy @Qualifier onto generated constructors;
+# without it the two RestClient beans are ambiguous at startup.
+COPY lombok.config ./
 COPY src/ src/
 RUN ./mvnw clean package -DskipTests -q
 
