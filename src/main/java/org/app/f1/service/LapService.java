@@ -10,7 +10,10 @@ import org.app.f1.repositories.SessionRepo;
 import org.app.f1.service.external.OpenF1Client;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -29,6 +32,8 @@ public class LapService {
     private final DataImportService dataImportService;
     private final LapRepo lapRepo;
     private final SessionRepo sessionRepo;
+    private final FlightService flightService;
+    private final PlatformTransactionManager txManager;
 
     @Value("${outlier_threshold}")
     private double OUTLIER_THRESHOLD;
@@ -41,11 +46,16 @@ public class LapService {
             if (session.hasSettled(Instant.now())) {
                 // Finished session: one full import covers every driver and marks the session complete.
                 importAllLaps(session);
+                log.info("validating laps");
             } else {
                 // Live session: keep pulling this driver's laps; upserts fill in the new ones.
-                List<LapRequest> requests = openF1Client.getLaps(sessionKey, driverNumber);
-                saveLapsAndSectors(session, requests,
-                        () -> lapRepo.getAllBySessionKeyAndDriverNumber(sessionKey, driverNumber));
+                String key = "laps:%d:%d".formatted(sessionKey, driverNumber);
+                flightService.run(key, () -> {
+                    List<LapRequest> requests = openF1Client.getLaps(sessionKey, driverNumber);
+                    saveLapsAndSectors(session, requests,
+                            () -> lapRepo.getAllBySessionKeyAndDriverNumber(sessionKey, driverNumber));
+                    return null;
+                });
             }
         }
 
@@ -71,14 +81,23 @@ public class LapService {
         return lapRepo.getAllBySessionKey(sessionKey);
     }
 
+    private <T> T inNewTx(Supplier<T> work) {
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx.execute(status -> work.get());
+    }
+
     private void importAllLaps(Session session) {
         int sessionKey = session.getSessionKey();
-        List<LapRequest> requests = openF1Client.getAllLaps(sessionKey);
-        if (requests.isEmpty()) {
-            return;
-        }
-        saveLapsAndSectors(session, requests, () -> lapRepo.getAllBySessionKey(sessionKey));
-        sessionRepo.markLapsLoaded(sessionKey, Instant.now());
+        flightService.run("laps:all:" + sessionKey, () -> inNewTx(() -> {
+            List<LapRequest> requests = openF1Client.getAllLaps(sessionKey);
+            if (!requests.isEmpty()) {
+                saveLapsAndSectors(session, requests, () ->
+                        lapRepo.getAllBySessionKey(sessionKey));
+                sessionRepo.markLapsLoaded(sessionKey, Instant.now());
+            }
+            return null;
+        }));
     }
 
     private void saveLapsAndSectors(Session session, List<LapRequest> requests, Supplier<List<Lap>> reloadLaps) {

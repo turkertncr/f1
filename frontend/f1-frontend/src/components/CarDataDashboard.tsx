@@ -39,6 +39,10 @@ export interface Selection {
 
 const MAX_COMPARISON_LAPS = 6;
 
+// Comparison entries are keyed by driver, not by selection slot, so a lap stays attributed to
+// its driver even after that slot switches to someone else (a driver can only be in one slot).
+const entryKey = (driver: Driver) => `driver-${driver.driver_number}`;
+
 // ── Multi-series Lap Time Chart ──────────────────────────────────────────────
 interface LapTimeSeries {
     id: string;
@@ -509,8 +513,8 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
     const [stintCache, setStintCache] = useState<StintCache>({});
     const stintFetchedRef = useRef<Set<number>>(new Set());
 
-    // Multi-lap comparison selection: selectionId -> lap numbers
-    const [comparisonLaps, setComparisonLaps] = useState<Record<string, number[]>>({});
+    // Selected laps for comparison; each entry keeps its own driver until removed or cleared
+    const [comparisonEntries, setComparisonEntries] = useState<ComparisonEntry[]>([]);
 
     // loadingDrivers starts true; sessionKey is fixed for the component's lifetime
     useEffect(() => {
@@ -575,6 +579,13 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
 
     const updateSelection = useCallback((sel: Selection) => {
         setSelections(prev => prev.map(s => s.id === sel.id ? sel : s));
+        // Re-picking a driver who still has selected laps: keep their chips in the slot's colour
+        if (sel.driver) {
+            const key = entryKey(sel.driver);
+            setComparisonEntries(prev => prev.some(e => e.selectionId === key && e.color !== sel.color)
+                ? prev.map(e => e.selectionId === key ? { ...e, color: sel.color } : e)
+                : prev);
+        }
     }, []);
 
     const removeSelection = (id: string) => {
@@ -584,35 +595,36 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
             delete next[id];
             return next;
         });
-        setComparisonLaps(prev => {
-            const next = { ...prev };
-            delete next[id];
-            return next;
-        });
     };
 
     // Total selected laps across all drivers
-    const totalSelected = useMemo(() => {
-        return Object.values(comparisonLaps).reduce((sum, arr) => sum + arr.length, 0);
-    }, [comparisonLaps]);
+    const totalSelected = comparisonEntries.length;
+
+    // Lap numbers selected for whichever driver each slot currently shows (for the lap chart)
+    const selectedLaps = useMemo(() => {
+        const out: Record<string, number[]> = {};
+        for (const sel of selections) {
+            if (!sel.driver) continue;
+            const key = entryKey(sel.driver);
+            out[sel.id] = comparisonEntries.filter(e => e.selectionId === key).map(e => e.lap.lap_number);
+        }
+        return out;
+    }, [selections, comparisonEntries]);
 
     // Toggle a lap in/out of comparison
     const handleToggleLap = useCallback((id: string, lap: Lap) => {
-        setComparisonLaps(prev => {
-            const current = prev[id] || [];
-            const exists = current.includes(lap.lap_number);
+        const sel = selections.find(s => s.id === id);
+        if (!sel?.driver || !hasLapTime(lap)) return;
+        const { driver, color } = sel;
+        const key = entryKey(driver);
 
-            if (exists) {
-                const filtered = current.filter(n => n !== lap.lap_number);
-                return { ...prev, [id]: filtered };
-            }
-
-            const total = Object.values(prev).reduce((sum, arr) => sum + arr.length, 0);
-            if (total >= MAX_COMPARISON_LAPS) return prev;
-
-            return { ...prev, [id]: [...current, lap.lap_number] };
+        setComparisonEntries(prev => {
+            const isSame = (e: ComparisonEntry) => e.selectionId === key && e.lap.lap_number === lap.lap_number;
+            if (prev.some(isSame)) return prev.filter(e => !isSame(e));
+            if (prev.length >= MAX_COMPARISON_LAPS) return prev;
+            return [...prev, { selectionId: key, driver, lap, color }];
         });
-    }, []);
+    }, [selections]);
 
     // Build lap time chart series
     const lapTimeSeries = selections.filter(s => s.driver && fetchedData[s.id]?.laps.length > 0).map(s => ({
@@ -622,38 +634,12 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
         color: s.color
     }));
 
-    // Build comparison entries for ComparisonPanel
-    const comparisonEntries: ComparisonEntry[] = useMemo(() => {
-        const entries: ComparisonEntry[] = [];
-        for (const sel of selections) {
-            if (!sel.driver) continue;
-            const lapNums = comparisonLaps[sel.id] || [];
-            const fetchState = fetchedData[sel.id];
-            if (!fetchState) continue;
-            for (const lapNum of lapNums) {
-                const lap = fetchState.laps.find(l => l.lap_number === lapNum);
-                if (lap) {
-                    entries.push({
-                        selectionId: sel.id,
-                        driver: sel.driver,
-                        lap,
-                        color: sel.color,
-                    });
-                }
-            }
-        }
-        return entries;
-    }, [selections, comparisonLaps, fetchedData]);
-
     const handleRemoveComparisonEntry = useCallback((selectionId: string, lapNumber: number) => {
-        setComparisonLaps(prev => ({
-            ...prev,
-            [selectionId]: (prev[selectionId] || []).filter(n => n !== lapNumber)
-        }));
+        setComparisonEntries(prev => prev.filter(e => !(e.selectionId === selectionId && e.lap.lap_number === lapNumber)));
     }, []);
 
     const handleClearAllComparisons = useCallback(() => {
-        setComparisonLaps({});
+        setComparisonEntries([]);
     }, []);
 
     // Set of driver numbers already in use (for deduplication)
@@ -661,26 +647,29 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
         return new Set(selections.filter(s => s.driver).map(s => s.driver!.driver_number));
     }, [selections]);
 
-    // Handle color change from ComparisonPanel (updates the selection's color)
-    const handleColorChange = useCallback((selectionId: string, newColor: string) => {
-        setSelections(prev => prev.map(s => s.id === selectionId ? { ...s, color: newColor } : s));
+    // Colour change from a chip / ComparisonPanel (called with an entry key): recolour that driver's
+    // laps, and their slot too if they're still selected
+    const handleColorChange = useCallback((key: string, newColor: string) => {
+        setComparisonEntries(prev => prev.map(e => e.selectionId === key ? { ...e, color: newColor } : e));
+        setSelections(prev => prev.map(s => s.driver && entryKey(s.driver) === key ? { ...s, color: newColor } : s));
     }, []);
 
     // Select fastest lap for a driver
     const handleSelectFastestLap = useCallback((selectionId: string) => {
+        const sel = selections.find(s => s.id === selectionId);
         const fetchState = fetchedData[selectionId];
-        if (!fetchState || fetchState.laps.length === 0) return;
+        if (!sel?.driver || !fetchState || fetchState.laps.length === 0) return;
         const fastest = fetchState.laps.reduce((best, lap) => lap.duration < best.duration ? lap : best);
+        const { driver, color } = sel;
+        const key = entryKey(driver);
 
-        setComparisonLaps(prev => {
-            const current = prev[selectionId] || [];
+        setComparisonEntries(prev => {
             // Already selected? Skip
-            if (current.includes(fastest.lap_number)) return prev;
-            const total = Object.values(prev).reduce((sum, arr) => sum + arr.length, 0);
-            if (total >= MAX_COMPARISON_LAPS) return prev;
-            return { ...prev, [selectionId]: [...current, fastest.lap_number] };
+            if (prev.some(e => e.selectionId === key && e.lap.lap_number === fastest.lap_number)) return prev;
+            if (prev.length >= MAX_COMPARISON_LAPS) return prev;
+            return [...prev, { selectionId: key, driver, lap: fastest, color }];
         });
-    }, [fetchedData]);
+    }, [selections, fetchedData]);
 
     // Telemetry popup state
     const [showTelemetryPopup, setShowTelemetryPopup] = useState(false);
@@ -781,7 +770,7 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
             {lapTimeSeries.length > 0 && (
                 <LapTimeChart
                     series={lapTimeSeries}
-                    selectedLaps={comparisonLaps}
+                    selectedLaps={selectedLaps}
                     onToggleLap={handleToggleLap}
                     totalSelected={totalSelected}
                 />

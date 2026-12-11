@@ -25,21 +25,16 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class CarDataService implements SingleFlightLoader<CarData> {
+public class CarDataService {
 
     private final CarDataRepo carDataRepo;
     private final SessionService sessionService;
     private final LapService lapService;
     private final OpenF1Client openF1Client;
     private final DataImportService dataImportService;
-    private final ConcurrentHashMap<String, CompletableFuture<List<CarData>>> inFlight = new ConcurrentHashMap<>();
+    private final FlightService flightService;
 
-    @Cacheable(value = "car_data", key = "#sessionKey + ':' + #driverNumber + ':' + #lapNumber", unless = "#result.isEmpty()")
     public List<CarData> loadCarDataByLap(int sessionKey, int driverNumber, int lapNumber) {
-        return loadData(sessionKey, driverNumber, lapNumber, inFlight);
-    }
-
-    public List<CarData> doLoadCarDataByLap(int sessionKey, int driverNumber, int lapNumber) {
         Lap lap = lapService.getLap(sessionKey, driverNumber, lapNumber);
         Lap.TimeWindow window = lap.timeWindow().orElseThrow(() -> new ResourceNotFoundException(
                 "Lap " + lapNumber + " of driver " + driverNumber + " has no start time or duration, "
@@ -59,16 +54,16 @@ public class CarDataService implements SingleFlightLoader<CarData> {
         }
 
         Session session = sessionService.fetchSession(sessionKey);
-        List<CarDataRequest> requests = openF1Client.getCarData(sessionKey, driverNumber, from, to);
-        List<CarData> carData = requests.stream().map(rq -> rq.buildEntity(session, lapNumber)).toList();
-
-        dataImportService.saveAllCarData(carData);
+        String key = "car_data:%d:%d:%d".formatted(sessionKey, driverNumber, lapNumber);
+        List<CarData> carData = flightService.run(key, () -> {
+            List<CarData> fetched = openF1Client.getCarData(sessionKey, driverNumber, from,
+                            to).stream()
+                    .map(rq -> rq.buildEntity(session, lapNumber))
+                    .toList();
+            dataImportService.saveAllCarData(fetched);
+            return fetched;
+        });
         return interpolateCarData(carData, lapStart, lapEnd);
-    }
-
-    @Override
-    public List<CarData> doFlightTask(int sessionKey, int driverNumber, int lapNumber) {
-        return doLoadCarDataByLap(sessionKey, driverNumber, lapNumber);
     }
 
     private static final Duration EDGE_PADDING = Duration.ofSeconds(1);

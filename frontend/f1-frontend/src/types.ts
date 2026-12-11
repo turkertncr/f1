@@ -109,6 +109,7 @@ export interface DriverStanding {
   full_name: string | null;
   driver_number: number;
   points: number;
+  team_color: string
 }
 
 export interface TeamStanding {

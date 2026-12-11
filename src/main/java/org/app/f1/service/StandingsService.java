@@ -64,6 +64,8 @@ public class StandingsService {
                 () -> openF1Client.getDriversStandings(sessionKey));
 
         Map<Integer, Driver> driverMap = getDriverMap(year);
+        var teamMap = driverService.buildDriverResponses(new HashSet<>(driverMap.values()), year)
+                .stream().collect(Collectors.toMap(DriverResponse::driverNumber, DriverResponse::teamColour));
 
         boolean missingDrivers = standings.stream()
                 .anyMatch(std -> !driverMap.containsKey(std.getDriverNumber()));
@@ -72,7 +74,10 @@ public class StandingsService {
                 : driverMap;
 
         return standings.stream()
-                .map(std -> DriverStandingsResponse.fromEntity(std, resolvedDrivers.get(std.getDriverNumber())))
+                .map(std -> DriverStandingsResponse.fromEntity(
+                        std,
+                        resolvedDrivers.get(std.getDriverNumber()),
+                        teamMap.get(std.getDriverNumber())))
                 .toList();
     }
 
@@ -134,7 +139,10 @@ public class StandingsService {
             }
 
             List<DriverStandingsResponse> drivers = standings.stream()
-                    .map(s -> DriverStandingsResponse.fromEntity(s, driverMap.get(s.getDriverNumber())))
+                    .map(s -> DriverStandingsResponse.fromEntity(
+                            s,
+                            driverMap.get(s.getDriverNumber()),
+                            ""))
                     .toList();
 
             responses.add(ProgressionResponse.fromEntity(i + 1, session, drivers));

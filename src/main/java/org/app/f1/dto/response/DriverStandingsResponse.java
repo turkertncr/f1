@@ -14,13 +14,17 @@ public record DriverStandingsResponse(
         Integer driverNumber,
 
         @JsonProperty("points")
-        Double points
+        Double points,
+
+        @JsonProperty("team_color")
+        String teamColor
 ) {
-    public static DriverStandingsResponse fromEntity(DriverStandings standings, Driver driver) {
+    public static DriverStandingsResponse fromEntity(DriverStandings standings, Driver driver, String teamColor) {
         return builder()
                 .fullName(driver != null ? driver.getFullName() : null)
                 .driverNumber(standings.getDriverNumber())
                 .points(standings.getCurrentPoints())
+                .teamColor(teamColor)
                 .build();
     }
 }

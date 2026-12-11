@@ -15,12 +15,17 @@ import org.app.f1.repositories.TeamRepo;
 import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -33,6 +38,8 @@ public class DriverService {
     private final SessionRepo sessionRepo;
     private final SessionService sessionService;
     private final OpenF1Client openF1Client;
+    private final FlightService flightService;
+    private final PlatformTransactionManager txManager;
 
     @Transactional
     @Cacheable(value = "drivers", key = "#sessionKey", unless = "#result.isEmpty()")
@@ -48,22 +55,30 @@ public class DriverService {
         return buildDriverResponses(drivers, year);
     }
 
+    private <T> T inNewTx(Supplier<T> work) {
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx.execute(status -> work.get());
+    }
+
     public Set<Driver> fetchAndSaveDrivers(Session session, int year) {
-        List<DriverRequest> driverRequests = openF1Client.getDriverRequests(session);
-
-        if (driverRequests.isEmpty()) {
-            throw new ResourceNotFoundException("No drivers found for session: " + session.getSessionKey());
-        }
-
-        List<Driver> drivers = driverRequests.stream()
-                .map(request -> processDriverRequest(request, year))
-                .toList();
-
-        session.getDrivers().clear();
-        session.getDrivers().addAll(drivers);
-        sessionRepo.save(session);
-
-        return session.getDrivers();
+        int sessionKey = session.getSessionKey();
+        flightService.run("drivers:" + sessionKey, () -> inNewTx(() -> {
+            Session fresh = sessionRepo.findBySessionKey(sessionKey).orElseThrow();
+            List<DriverRequest> driverRequests = openF1Client.getDriverRequests(fresh);
+            if (driverRequests.isEmpty()) {
+                throw new ResourceNotFoundException("No drivers found for session: " +
+                        sessionKey);
+            }
+            List<Driver> drivers = driverRequests.stream()
+                    .map(request -> processDriverRequest(request, year))
+                    .toList();
+            fresh.getDrivers().clear();
+            fresh.getDrivers().addAll(drivers);
+            sessionRepo.save(fresh);
+            return null;
+        }));
+        return driverRepo.findAllBySessionKey(sessionKey);
     }
 
     public DriverEntry getDriverEntry(Driver driver, int year) {
@@ -81,12 +96,12 @@ public class DriverService {
     private Driver findOrCreateDriver(DriverRequest request) {
         String normalizedName = Driver.normalize(request.getFullName());
         return driverRepo.findByNormalizedName(normalizedName)
-                .orElseGet(() -> driverRepo.save(request.buildEntity()));
+                .orElseGet(() -> driverRepo.saveDriver(request.buildEntity()));
     }
 
     private Team findOrCreateTeam(DriverRequest request) {
         return teamRepo.findByName(request.teamName())
-                .orElseGet(() -> teamRepo.save(request.buildTeamEntity()));
+                .orElseGet(() -> teamRepo.saveTeam(request.buildTeamEntity()));
     }
 
     private void ensureDriverEntryExists(Driver driver, Team team, Integer driverNumber, String acronym, int year) {
@@ -102,7 +117,7 @@ public class DriverService {
         }
     }
 
-    private List<DriverResponse> buildDriverResponses(Set<Driver> drivers, int year) {
+    public List<DriverResponse> buildDriverResponses(Set<Driver> drivers, int year) {
         Map<Long, DriverEntry> entryMap = buildDriverEntryMap(drivers, year);
 
         return drivers.stream()

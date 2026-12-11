@@ -50,7 +50,10 @@ export function DriverStandingsCard({ year, standings, loading, error }: Standin
               {rows.map((s, i) => (
                 <tr key={`${s.driver_number}-${s.full_name}`}>
                   <td className="pos">{i + 1}</td>
-                  <td className="font-medium">{s.full_name ?? `Driver #${s.driver_number}`}</td>
+                  <td>
+                    <span className="team-bar" style={{ backgroundColor: `#${s.team_color || '555555'}` }}></span>
+                    <span className="font-medium">{s.full_name ?? `Driver #${s.driver_number}`}</span>
+                  </td>
                   <td className="num text-ink-3">{s.driver_number}</td>
                   <td className="num text-ink-3">{i === 0 ? '–' : `−${leader - s.points}`}</td>
                   <td className="num font-semibold">{s.points}</td>
