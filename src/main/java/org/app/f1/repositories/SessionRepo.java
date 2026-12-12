@@ -40,6 +40,13 @@ public interface SessionRepo extends JpaRepository<Session, Long> {
             ORDER BY s.dateStart""")
     List<Session> findFinishedRacesByYear(@Param("year") int year, @Param("now") Instant now);
 
+    @Query("""
+            SELECT s FROM Session s JOIN FETCH s.meeting m
+            WHERE m.year = :year
+              AND s.cancelled = false
+            ORDER BY s.dateStart""")
+    List<Session> findSessionsByYear(@Param("year") int year);
+
     @Transactional
     @Modifying
     @Query("UPDATE Session s SET s.lapsLoadedAt = :loadedAt WHERE s.sessionKey = :sessionKey")

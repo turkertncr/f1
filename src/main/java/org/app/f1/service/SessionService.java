@@ -70,6 +70,11 @@ public class SessionService {
         return sessionRepo.findFinishedRacesByYear(year, Instant.now());
     }
 
+    public List<Session> getSessionsByYear(int year) {
+        ensureSessionsLoadedForYear(year);
+        return sessionRepo.findSessionsByYear(year);
+    }
+
     private void ensureSessionsLoadedForYear(int year) {
         meetingService.loadAllByYear(year);
         if (sessionRepo.countMeetingsWithoutSessions(year) == 0) {

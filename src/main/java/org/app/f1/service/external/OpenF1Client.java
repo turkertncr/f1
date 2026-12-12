@@ -179,6 +179,26 @@ public class OpenF1Client {
         return Collections.emptyList();
     }
 
+    @Retry(name = RETRY_NAME, fallbackMethod = "getAllStintsFallback")
+    @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getAllStintsFallback")
+    @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getAllStintsFallback")
+    public List<Stint> getAllStints(Session session) {
+        log.debug("Fetching stint requests for session: {}", session.getSessionKey());
+        return fetchAndMap(
+                Endpoints.stints,
+                Map.of("session_key", session.getSessionKey()),
+                new ParameterizedTypeReference<List<StintRequest>>() {
+                },
+                dto -> dto.buildEntity(session.getMeeting(), session)
+        );
+    }
+
+    private List<Stint> getAllStintsFallback(Session session, Throwable t) {
+        log.error("Fallback triggered for getAllStints(sessionKey={}): {}", session.getSessionKey(), t.getMessage());
+        throwIfApiUnavailable(t);
+        return Collections.emptyList();
+    }
+
     @Retry(name = RETRY_NAME, fallbackMethod = "getDriverRequestsFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getDriverRequestsFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getDriverRequestsFallback")
