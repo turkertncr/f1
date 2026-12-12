@@ -56,7 +56,7 @@ public class ScheduledTask {
             refreshCurrentYear();
             processSession();
         } catch (Exception e) {
-            log.error("scheduled sync tick failed", e);
+            log.error("[Scheduler] scheduled sync tick failed", e);
         }
     }
 
@@ -96,9 +96,9 @@ public class ScheduledTask {
             if (year == Year.now().getValue()) {
                 lastCurrentYearLoad = now;
             }
-            log.info("year: {} loaded, {} sessions to sync", year, sessions.size());
+            log.info("[Scheduler] year: {} loaded, {} sessions to sync", year, sessions.size());
         } catch (Exception e) {
-            log.warn("could not load sessions for year={}", year, e);
+            log.warn("[Scheduler] could not load sessions for year={}", year, e);
         }
     }
 
@@ -126,11 +126,11 @@ public class ScheduledTask {
         } catch (Exception e) {
             int retry = retries.merge(s.getSessionKey(), 1, Integer::sum);
             if (retry >= MAX_ATTEMPTS) {
-                log.error("failed to load session={} after {} attempts, giving up", s.getSessionKey(), MAX_ATTEMPTS, e);
+                log.error("[Scheduler] failed to load session={} after {} attempts, giving up", s.getSessionKey(), MAX_ATTEMPTS, e);
                 retries.remove(s.getSessionKey());
                 gaveUp.computeIfAbsent(maxKey, k -> new HashSet<>()).add(s.getSessionKey());
             } else {
-                log.warn("session={} attempt {}/{} failed, will retry", s.getSessionKey(), retry, MAX_ATTEMPTS, e);
+                log.warn("[Scheduler] session={} attempt {}/{} failed, will retry", s.getSessionKey(), retry, MAX_ATTEMPTS, e);
                 sessions.addLast(s);
             }
         }
@@ -148,7 +148,7 @@ public class ScheduledTask {
         try {
             action.run();
         } catch (ResourceNotFoundException e) {
-            log.debug("session={} has no {}: {}", sessionKey, name, e.getMessage());
+            log.debug("[Scheduler] session={} has no {}: {}", sessionKey, name, e.getMessage());
         }
     }
 
@@ -183,7 +183,7 @@ public class ScheduledTask {
     private void setYearCompletedTrue(int year) {
         String sql = "update synced_year set completed_at=? where year=?";
         jdbc.update(sql, Timestamp.from(Instant.now()), year);
-        log.info("year: {} completed", year);
+        log.info("[Scheduler] year: {} completed", year);
     }
 
     private void setSessionCompletedTrue(int sessionKey, int year) {
@@ -191,7 +191,7 @@ public class ScheduledTask {
                 insert into synced_session (session_key, year, completed_at) values (?, ?, ?)
                 on conflict (session_key) do update set completed_at = excluded.completed_at""";
         jdbc.update(sql, sessionKey, year, Timestamp.from(Instant.now()));
-        log.info("session: {} completed", sessionKey);
+        log.info("[Scheduler] session: {} completed", sessionKey);
     }
 
     private void insertYears(Collection<Integer> toInsert) {
