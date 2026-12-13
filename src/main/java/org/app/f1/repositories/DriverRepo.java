@@ -17,7 +17,6 @@ public interface DriverRepo extends JpaRepository<Driver, Long> {
     @Query("SELECT d FROM Session s JOIN s.drivers d WHERE s.sessionKey = :sessionKey")
     Set<Driver> findAllBySessionKey(@Param("sessionKey") int sessionKey);
 
-    @Modifying
     @Transactional
     @Query(value = """
     insert into drivers (country_code, broadcast_name, headshot_url, first_name, last_name, full_name, normalized_name)
@@ -30,8 +29,10 @@ public interface DriverRepo extends JpaRepository<Driver, Long> {
         :#{#driver.fullName}, 
         :#{#driver.normalizedName}
     )
-        on conflict do nothing 
-        returning *
+    on conflict (normalized_name) do update 
+        set normalized_name = EXCLUDED.normalized_name
+    returning *
     """, nativeQuery = true)
-    Driver saveDriver(@Param("driver") Driver driver);
+    Driver upsertDriver(@Param("driver") Driver driver);
+
 }

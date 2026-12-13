@@ -16,8 +16,7 @@ import org.app.f1.exception.ServiceUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClient;
+import org.springframework.web.client.*;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Duration;
@@ -28,6 +27,7 @@ import java.util.function.Function;
 @Slf4j
 @Component
 @RequiredArgsConstructor
+@SuppressWarnings("unused")
 public class OpenF1Client {
 
     private static final String RETRY_NAME = "openF1Retry";
@@ -308,7 +308,7 @@ public class OpenF1Client {
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getAllCarDataFallback")
     @CircuitBreaker(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getAllCarDataFallback")
     public List<CarDataRequest> getAllCarData(int sessionKey, int driverNumber) {
-        log.debug("Fetching car data for session: {}, driver: {}", sessionKey, driverNumber);
+        log.debug("Fetching all car data for session: {}, driver: {}", sessionKey, driverNumber);
         return retrieveList(
                 Endpoints.car_data,
                 Map.of("session_key", sessionKey, "driver_number", driverNumber),
@@ -351,7 +351,8 @@ public class OpenF1Client {
                 Endpoints.teams_standings,
                 Map.of("session_key", sessionKey),
                 new
-                        ParameterizedTypeReference<List<TeamStandings>>() {}
+                        ParameterizedTypeReference<>() {
+                        }
         );
     }
 
@@ -365,7 +366,8 @@ public class OpenF1Client {
                 Endpoints.drivers_standings,
                 Map.of("session_key", sessionKey),
                 new
-                        ParameterizedTypeReference<List<DriverStandings>>() {}
+                        ParameterizedTypeReference<>() {
+                        }
         );
     }
 
@@ -415,7 +417,11 @@ public class OpenF1Client {
     }
 
     private void throwIfApiUnavailable(Throwable t) {
-        if (!(t instanceof HttpClientErrorException) || t instanceof HttpClientErrorException.TooManyRequests) {
+        if (t instanceof CallNotPermittedException
+                || t instanceof RequestNotPermitted
+                || t instanceof ResourceAccessException
+                || t instanceof HttpServerErrorException
+                || t instanceof HttpClientErrorException.TooManyRequests) {
             throw new ServiceUnavailableException("OpenF1 API is currently unavailable");
         }
     }
@@ -438,7 +444,7 @@ public class OpenF1Client {
             ParameterizedTypeReference<List<T>> typeRef
     ) {
         List<T> result = retrieve(endpoint, params, typeRef);
-        if (result == null || result.isEmpty()) {
+        if (result.isEmpty()) {
             log.warn("No data returned from endpoint: {} with params: {}", endpoint, params);
             return Collections.emptyList();
         }
@@ -452,7 +458,7 @@ public class OpenF1Client {
             String errorMessage
     ) {
         List<T> result = retrieve(endpoint, params, typeRef);
-        if (result == null || result.isEmpty()) {
+        if (result.isEmpty()) {
             throw new ResourceNotFoundException(errorMessage);
         }
         return result.get(0);
@@ -460,20 +466,36 @@ public class OpenF1Client {
 
     @SuppressWarnings("unchecked")
     private <T> T retrieve(String path, Map<String, Object> params, ParameterizedTypeReference<T> typeRef) {
-        var builder = UriComponentsBuilder.fromPath(path);
+        var query = UriComponentsBuilder.fromPath(path);
         params.forEach((k, v) -> {
-            if (v != null) {
-                builder.queryParam(k, v);
-            }
+            if (v != null) query.queryParam(k, v);
         });
-        var uri = builder.build().toUri();
-        var key = uri.toString();
+        String key = query.build().toUriString();
+
         if (attempts.getIfPresent(key) != null) {
             return (T) Collections.emptyList();
         }
-        T body = restClient.get().uri(uri).retrieve().body(typeRef);
-        if (body instanceof Collection<?> c && c.isEmpty()) {
+
+        T body;
+        try {
+            body = restClient.get()
+                    .uri(b -> {
+                        b.path(path);
+                        params.forEach((k, v) -> { if (v != null) b.queryParam(k, v); });
+                        return b.build();
+                    })
+                    .retrieve()
+                    .body(typeRef);
+        } catch (HttpClientErrorException.NotFound e) {
+            body = (T) Collections.emptyList();
+        } catch (RestClientException e) {
+            log.error("OpenF1 request failed: {} -> {}", key, e.getMessage());
+            throw e;
+        }
+
+        if (body == null || (body instanceof Collection<?> c && c.isEmpty())) {
             attempts.put(key, Instant.now());
+            return (T) Collections.emptyList();
         }
         return body;
     }

@@ -96,7 +96,7 @@ public class DriverService {
     private Driver findOrCreateDriver(DriverRequest request) {
         String normalizedName = Driver.normalize(request.getFullName());
         return driverRepo.findByNormalizedName(normalizedName)
-                .orElseGet(() -> driverRepo.saveDriver(request.buildEntity()));
+                .orElseGet(() -> driverRepo.upsertDriver(request.buildEntity()));
     }
 
     private Team findOrCreateTeam(DriverRequest request) {
