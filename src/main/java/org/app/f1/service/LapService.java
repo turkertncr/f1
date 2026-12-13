@@ -46,7 +46,6 @@ public class LapService {
             if (session.hasSettled(Instant.now())) {
                 // Finished session: one full import covers every driver and marks the session complete.
                 importAllLaps(session);
-                log.info("validating laps");
             } else {
                 // Live session: keep pulling this driver's laps; upserts fill in the new ones.
                 String key = "laps:%d:%d".formatted(sessionKey, driverNumber);
@@ -68,8 +67,7 @@ public class LapService {
                 .orElseGet(() -> getLaps(sessionKey, driverNumber).stream()
                         .filter(l -> l.getLapNumber() == lapNumber)
                         .findFirst()
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                "Lap " + lapNumber + " not found for driver " + driverNumber)));
+                        .orElseThrow(() -> new ResourceNotFoundException("Lap " + lapNumber + " not found for driver " + driverNumber)));
     }
 
     @Transactional
@@ -134,8 +132,7 @@ public class LapService {
     private List<Lap> filterOutlier(List<LapRequest> laps, Session session, double median) {
         return laps.stream()
                 .map(request -> {
-                    boolean isOutlier = request.duration() != null
-                            && request.duration() > median * OUTLIER_THRESHOLD;
+                    boolean isOutlier = request.duration() != null && request.duration() > median * OUTLIER_THRESHOLD;
                     return request.buildEntity(session, isOutlier);
                 })
                 .toList();

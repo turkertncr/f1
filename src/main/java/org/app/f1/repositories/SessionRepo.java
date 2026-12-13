@@ -55,4 +55,9 @@ public interface SessionRepo extends JpaRepository<Session, Long> {
     default Optional<Session> findLastSessionKeyByYear(int year) {
         return findFirstByMeeting_YearAndCancelledFalseAndDateEndLessThanEqualOrderByDateEndDesc(year, Instant.now());
     }
+
+    @Query("""
+        select max(s.sessionKey) from Session s
+""")
+    Optional<Integer> findMaxSessionKey();
 }

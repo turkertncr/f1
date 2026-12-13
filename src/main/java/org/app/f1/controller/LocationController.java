@@ -1,5 +1,6 @@
 package org.app.f1.controller;
 
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.app.f1.dto.response.LocationResponse;
@@ -20,7 +21,7 @@ public class LocationController {
     @GetMapping
     public List<LocationResponse> getLocations(
             @Positive @RequestParam int sessionKey,
-            @Positive @RequestParam int driverNumber,
+            @Positive @RequestParam @Max(100) int driverNumber,
             @Positive @RequestParam int lapNumber
     ) {
         return locationService.loadLocations(sessionKey, driverNumber, lapNumber);

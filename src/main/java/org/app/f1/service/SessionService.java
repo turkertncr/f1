@@ -1,6 +1,7 @@
 package org.app.f1.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.app.f1.dto.response.SessionResponse;
 import org.app.f1.entities.Meeting;
 import org.app.f1.entities.Session;
@@ -8,19 +9,25 @@ import org.app.f1.exception.ResourceNotFoundException;
 import org.app.f1.repositories.MeetingRepo;
 import org.app.f1.repositories.SessionRepo;
 import org.app.f1.service.external.OpenF1Client;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.time.Year;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class SessionService {
 
     private final SessionRepo sessionRepo;
@@ -28,6 +35,23 @@ public class SessionService {
     private final OpenF1Client openF1Client;
     private final DataImportService dataImportService;
     private final MeetingService meetingService;
+
+    private final AtomicInteger maxSessionKey = new AtomicInteger(0);
+
+    @Value("${start.year}")
+    private int startYear;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void init() {
+        try {
+            for (int year = startYear; year <= Year.now().getValue(); year++) {
+                ensureSessionsLoadedForYear(year);
+            }
+        } catch (Exception e) {
+            log.warn("Session catalog could not be fully loaded at startup", e);
+        }
+        maxSessionKey.set(sessionRepo.findMaxSessionKey().orElse(0));
+    }
 
     public List<Session> findSessions(int meetingKey) {
         List<Session> sessions = sessionRepo.findAllByMeeting_MeetingKey(meetingKey);

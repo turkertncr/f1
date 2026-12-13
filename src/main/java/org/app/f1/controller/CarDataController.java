@@ -1,5 +1,6 @@
 package org.app.f1.controller;
 
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.app.f1.dto.response.CarDataResponse;
@@ -22,7 +23,7 @@ public class CarDataController {
     @ResponseStatus(HttpStatus.OK)
     public List<CarDataResponse> getCarData(
             @Positive @RequestParam int sessionKey,
-            @Positive @RequestParam int driverNumber,
+            @Positive @RequestParam @Max(100) int driverNumber,
             @Positive @RequestParam int lapNumber
     ) {
         return carDataService.getCarDataResponse(sessionKey, driverNumber, lapNumber);

@@ -9,6 +9,7 @@ import org.app.f1.service.external.OpenF1Client;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -22,7 +23,9 @@ public class MeetingService {
     public List<Meeting> loadAllByYear(int year) {
         List<Meeting> meetings = meetingRepo.findAllByYear(year);
         if (meetings.isEmpty()) {
-            meetings = openF1Client.getMeetings(year);
+            meetings = openF1Client.getMeetings(year)
+                    .stream().filter(meeting -> meeting.getDateStart().isBefore(Instant.now()))
+                    .toList();
             if (!meetings.isEmpty()) {
                 dataImportService.saveAllMeetings(meetings);
             } else {
@@ -34,8 +37,6 @@ public class MeetingService {
 
     public Meeting findMeeting(int meetingKey) {
         return meetingRepo.findByMeetingKey(meetingKey).orElseGet(() -> {
-            // Load the whole year, not just this meeting: loadAllByYear treats any
-            // stored meeting as "year already loaded", so saving one would hide the rest.
             int year = openF1Client.getMeeting(meetingKey).year();
             loadAllByYear(year);
             return meetingRepo.findByMeetingKey(meetingKey)

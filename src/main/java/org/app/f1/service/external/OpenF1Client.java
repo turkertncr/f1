@@ -1,5 +1,7 @@
 package org.app.f1.service.external;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -17,11 +19,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.time.Duration;
 import java.time.Instant;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
 
 @Slf4j
@@ -35,6 +35,9 @@ public class OpenF1Client {
 
     @Qualifier("openF1RestClient")
     private final RestClient restClient;
+
+    private final Cache<String, Instant> attempts = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(3)).build();
 
     @Retry(name = RETRY_NAME, fallbackMethod = "getMeetingsFallback")
     @RateLimiter(name = RATE_LIMITER_NAME, fallbackMethod = "getMeetingsFallback")
@@ -454,24 +457,23 @@ public class OpenF1Client {
         return result.get(0);
     }
 
+    @SuppressWarnings("unchecked")
     private <T> T retrieve(String path, Map<String, Object> params, ParameterizedTypeReference<T> typeRef) {
-        try {
-            return restClient
-                    .get()
-                    .uri(uriBuilder -> {
-                        var builder = UriComponentsBuilder.fromUri(uriBuilder.build()).path(path);
-                        params.forEach((k, v) -> {
-                            if (v != null) builder.queryParam(k, v);
-                        });
-                        var uri = builder.build().toUri();
-                        log.info("OpenF1 API Request: {}", uri);
-                        return uri;
-                    })
-                    .retrieve()
-                    .body(typeRef);
-        } catch (Exception e) {
-            log.error("OpenF1 request failed for {}: {}", path, e.getMessage());
-            throw e;
+        var builder = UriComponentsBuilder.fromPath(path);
+        params.forEach((k, v) -> {
+            if (v != null) {
+                builder.queryParam(k, v);
+            }
+        });
+        var uri = builder.build().toUri();
+        var key = uri.toString();
+        if (attempts.getIfPresent(key) != null) {
+            return (T) Collections.emptyList();
         }
+        T body = restClient.get().uri(uri).retrieve().body(typeRef);
+        if (body instanceof Collection<?> c && c.isEmpty()) {
+            attempts.put(key, Instant.now());
+        }
+        return body;
     }
 }

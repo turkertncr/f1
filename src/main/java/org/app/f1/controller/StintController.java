@@ -1,5 +1,6 @@
 package org.app.f1.controller;
 
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.app.f1.dto.response.StintResponse;
@@ -18,7 +19,7 @@ public class StintController {
     private final StintService stintService;
 
     @GetMapping
-    public List<StintResponse> findStints(@Positive @RequestParam int sessionKey, @Positive @RequestParam int driverNumber) {
+    public List<StintResponse> findStints(@Positive @RequestParam int sessionKey, @Positive @RequestParam @Max(100) int driverNumber) {
         return stintService.findStints(sessionKey, driverNumber);
     }
 }
