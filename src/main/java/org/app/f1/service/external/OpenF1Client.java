@@ -16,6 +16,7 @@ import org.app.f1.exception.ServiceUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -414,7 +415,7 @@ public class OpenF1Client {
     }
 
     private void throwIfApiUnavailable(Throwable t) {
-        if (t instanceof CallNotPermittedException || t instanceof RequestNotPermitted) {
+        if (!(t instanceof HttpClientErrorException) || t instanceof HttpClientErrorException.TooManyRequests) {
             throw new ServiceUnavailableException("OpenF1 API is currently unavailable");
         }
     }

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -37,6 +38,9 @@ public class SessionService {
     private final MeetingService meetingService;
 
     private final AtomicInteger maxSessionKey = new AtomicInteger(0);
+
+    private static final long cooldown = 60_000;
+    private final AtomicLong lastRefresh = new AtomicLong(0);
 
     @Value("${start.year}")
     private int startYear;
@@ -76,6 +80,13 @@ public class SessionService {
     }
 
     public Session fetchSession(int sessionKey) {
+
+        if (sessionKey > maxSessionKey.get()) {
+            refreshCurrentYearWithCooldown();
+            return sessionRepo.findBySessionKey(sessionKey)
+                    .orElseThrow(() -> new ResourceNotFoundException("Session " + sessionKey + " not found"));
+        }
+
         Optional<Session> sessionOptional = sessionRepo.findBySessionKey(sessionKey);
         if (sessionOptional.isEmpty()) {
             var sessionRequest = openF1Client.getSession(sessionKey);
@@ -87,6 +98,14 @@ public class SessionService {
             return session;
         }
         return sessionOptional.get();
+    }
+
+    private void refreshCurrentYearWithCooldown() {
+        long now = System.currentTimeMillis();
+        long last = lastRefresh.get();
+        if (now - last < cooldown) return;
+        if (!lastRefresh.compareAndSet(last, now)) return;
+        ensureSessionsLoadedForYear(Year.now().getValue());
     }
 
     public List<Session> getRaceSessionsByYear(int year) {
