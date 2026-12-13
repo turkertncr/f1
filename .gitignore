@@ -41,4 +41,5 @@ CLAUDE.md
 ./src/test
 _boot_out.log
 backup.dump
+/backups/
 dist/

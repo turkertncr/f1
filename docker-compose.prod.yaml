@@ -21,6 +21,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
     depends_on: [frontend]
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
 
 volumes:
   caddy_data:
