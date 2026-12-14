@@ -19,7 +19,6 @@ public interface TeamRepo extends JpaRepository<Team, Long> {
         return findAll().stream().collect(Collectors.toMap(Team::getName, t -> t));
     }
 
-
     @Transactional
     @Query(value = """
             insert into team (name, team_color)

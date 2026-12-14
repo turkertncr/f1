@@ -1,0 +1,1 @@
+alter table team add constraint uq_team_name unique (name)
