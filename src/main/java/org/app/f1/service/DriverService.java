@@ -101,7 +101,7 @@ public class DriverService {
 
     private Team findOrCreateTeam(DriverRequest request) {
         return teamRepo.findByName(request.teamName())
-                .orElseGet(() -> teamRepo.saveTeam(request.buildTeamEntity()));
+                .orElseGet(() -> teamRepo.upsertTeam(request.buildTeamEntity()));
     }
 
     private void ensureDriverEntryExists(Driver driver, Team team, Integer driverNumber, String acronym, int year) {
