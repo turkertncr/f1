@@ -19,20 +19,19 @@ public interface DriverRepo extends JpaRepository<Driver, Long> {
 
     @Transactional
     @Query(value = """
-    insert into drivers (country_code, broadcast_name, headshot_url, first_name, last_name, full_name, normalized_name)
-    values (
-        :#{#driver.countryCode}, 
-        :#{#driver.broadcastName}, 
-        :#{#driver.headshotUrl}, 
-        :#{#driver.firstName}, 
-        :#{#driver.lastName}, 
-        :#{#driver.fullName}, 
-        :#{#driver.normalizedName}
-    )
-    on conflict (normalized_name) do update 
-        set normalized_name = EXCLUDED.normalized_name
-    returning *
-    """, nativeQuery = true)
+            insert into drivers (country_code, broadcast_name, headshot_url, first_name, last_name, full_name, normalized_name)
+            values (
+                :#{#driver.countryCode}, 
+                :#{#driver.broadcastName}, 
+                :#{#driver.headshotUrl}, 
+                :#{#driver.firstName}, 
+                :#{#driver.lastName}, 
+                :#{#driver.fullName}, 
+                :#{#driver.normalizedName}
+            )
+            on conflict (normalized_name) do update 
+                set normalized_name = EXCLUDED.normalized_name
+            returning *
+            """, nativeQuery = true)
     Driver upsertDriver(@Param("driver") Driver driver);
-
 }

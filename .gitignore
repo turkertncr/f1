@@ -43,3 +43,4 @@ _boot_out.log
 backup.dump
 /backups/
 dist/
+script/

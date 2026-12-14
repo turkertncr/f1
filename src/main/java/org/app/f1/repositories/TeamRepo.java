@@ -19,7 +19,7 @@ public interface TeamRepo extends JpaRepository<Team, Long> {
         return findAll().stream().collect(Collectors.toMap(Team::getName, t -> t));
     }
 
-    @Modifying
+
     @Transactional
     @Query(value = """
             insert into team (name, team_color)
@@ -27,8 +27,9 @@ public interface TeamRepo extends JpaRepository<Team, Long> {
                 :#{#team.name},
                 :#{#team.teamColor}
             )
-            on conflict do nothing 
+            on conflict (name) do update
+                set name = excluded.name
             returning *
 """, nativeQuery = true)
-    Team saveTeam(@Param("team") Team team);
+    Team upsertTeam(@Param("team") Team team);
 }
