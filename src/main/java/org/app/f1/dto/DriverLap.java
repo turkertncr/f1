@@ -10,4 +10,8 @@ public record DriverLap(
         @JsonProperty("lap_number")
         int lapNumber
 ) {
+        @Override
+        public String toString() {
+                return "driverNumber=%d lapNumber=%d".formatted(driverNumber, lapNumber);
+        }
 }

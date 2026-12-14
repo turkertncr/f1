@@ -219,10 +219,11 @@ public class LapStatsService {
     }
 
     private Instant lapEnd(Lap lap, int sessionKey, int driverNumber) {
-        var next = lapService.getLap(sessionKey, driverNumber, lap.getLapNumber() + 1);
         try {
+            var next = lapService.getLap(sessionKey, driverNumber, lap.getLapNumber() + 1);
             return next.getLapStart();
-        } catch (ResourceNotFoundException ignored) {}
+        } catch (ResourceNotFoundException ignored) {
+        }
         return lap.getLapStart().plusMillis(Math.round(lap.getDuration() * 1000));
     }
 
