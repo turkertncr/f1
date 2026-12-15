@@ -202,6 +202,53 @@
     border-radius: 6px; padding: 3px 6px 3px 8px;
   }
 
+  /* Driver selector chips (telemetry comparison). Set --team to the driver's team colour. */
+  .driver-chip-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 6px;
+  }
+  .driver-chip {
+    --team: var(--ink-3);
+    display: flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 8px 0 0; overflow: hidden;
+    font-size: 13px; color: var(--ink-2);
+    background: var(--page);
+    border: 1px solid var(--line-strong); border-radius: 6px;
+    cursor: pointer; user-select: none;
+    transition: color 0.15s, background-color 0.15s, border-color 0.15s, opacity 0.15s;
+  }
+  .driver-chip:hover:not(:disabled) { color: var(--ink); background: var(--hover); border-color: var(--baseline); }
+  .driver-chip.on {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--team) 18%, var(--surface));
+    border-color: var(--team);
+  }
+  .driver-chip.on:hover { background: color-mix(in srgb, var(--team) 26%, var(--surface)); border-color: var(--team); }
+  .driver-chip:disabled { opacity: 0.35; cursor: not-allowed; }
+  .driver-chip:focus-visible { outline: 2px solid var(--series-1); outline-offset: 1px; }
+  .driver-chip-bar { width: 3px; align-self: stretch; flex-shrink: 0; background: var(--team); }
+  .driver-chip .driver-chip-bar { margin: 5px 0; border-radius: 0 2px 2px 0; }
+  .driver-chip-pos { min-width: 22px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .driver-chip-code { font-weight: 600; letter-spacing: 0.04em; }
+  .driver-chip.on .driver-chip-pos { color: var(--ink-2); }
+
+  /* Selected driver summary cards */
+  .driver-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 8px;
+  }
+  .driver-summary {
+    --team: var(--ink-3);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 6px 8px 0;
+    min-width: 0;
+  }
+  .driver-summary .driver-chip-bar { border-radius: 0 2px 2px 0; }
+
   .spinner {
     width: 16px; height: 16px; flex-shrink: 0;
     border: 2px solid var(--line-strong); border-top-color: var(--ink-2);

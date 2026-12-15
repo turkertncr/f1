@@ -1,7 +1,8 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import type { CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, Plus, X, BarChart3, Maximize2, Contrast, Zap } from 'lucide-react';
-import { getDrivers, getLaps, getPace, getDriverStints } from '../services/api';
+import { X, BarChart3, Maximize2, Contrast, Zap } from 'lucide-react';
+import { getDrivers, getResults, getLaps, getPace, getDriverStints } from '../services/api';
 import ComparisonPanel from './ComparisonPanel';
 import type { ComparisonEntry } from './ComparisonPanel';
 import type { Driver, Lap, Pace, Stint, TimedLap } from '../types';
@@ -38,9 +39,8 @@ export interface Selection {
 }
 
 const MAX_COMPARISON_LAPS = 6;
+const MAX_SELECTED_DRIVERS = 6;
 
-// Comparison entries are keyed by driver, not by selection slot, so a lap stays attributed to
-// its driver even after that slot switches to someone else (a driver can only be in one slot).
 const entryKey = (driver: Driver) => `driver-${driver.driver_number}`;
 
 // ── Multi-series Lap Time Chart ──────────────────────────────────────────────
@@ -278,45 +278,49 @@ function RacePaceChart({ paceData, loading }: { paceData: Pace[]; loading: boole
     );
 }
 
-function DriverPicker({ drivers, selected, onSelect, disabledNumbers }: { drivers: Driver[]; selected: Driver | null; onSelect: (d: Driver) => void; disabledNumbers?: Set<number> }) {
-    const [open, setOpen] = useState(false);
+// ── Driver chip grid ─────────────────────────────────────────────────────────
+// Normalise OpenF1 team colours ("3671C6", "fff", "") to a 6-digit hex so alpha suffixes work.
+const teamHex = (d: Driver) => {
+    let hex = d.team_colour || '555555';
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    else if (hex.length !== 6) hex = '555555';
+    return `#${hex}`;
+};
+
+interface DriverChipGridProps {
+    drivers: Driver[];
+    positions: Map<number, number>;
+    selectedNumbers: Set<number>;
+    onToggle: (d: Driver) => void;
+    max: number;
+}
+
+function DriverChipGrid({ drivers, positions, selectedNumbers, onToggle, max }: DriverChipGridProps) {
+    const limitReached = selectedNumbers.size >= max;
     return (
-        <div className="relative z-50 w-full">
-            <button onClick={() => setOpen(o => !o)} className="select w-full text-left bg-none! flex items-center justify-between gap-2 pr-2.5!">
-                {selected ? (
-                    <span className="font-medium truncate">{selected.full_name}</span>
-                ) : (
-                    <span className="text-ink-3">Select driver…</span>
-                )}
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 text-ink-3 transition-transform ${open ? 'rotate-180' : ''}`} />
-            </button>
-            <AnimatePresence>
-                {open && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.1 }}
-                        className="absolute top-full mt-1 left-0 w-64 bg-raised border border-line-strong rounded-lg overflow-hidden shadow-xl shadow-black/40 max-h-72 overflow-y-auto py-1"
+        <div className="driver-chip-grid" role="group" aria-label="Drivers to compare">
+            {drivers.map(d => {
+                const selected = selectedNumbers.has(d.driver_number);
+                const dimmed = !selected && limitReached;
+                const color = teamHex(d);
+                const pos = positions.get(d.driver_number);
+                return (
+                    <button
+                        key={d.driver_number}
+                        type="button"
+                        onClick={() => onToggle(d)}
+                        aria-pressed={selected}
+                        disabled={dimmed}
+                        title={`${d.full_name} · ${d.team_name}${dimmed ? ` · max ${max} drivers` : ''}`}
+                        className={`driver-chip ${selected ? 'on' : ''}`}
+                        style={{ '--team': color } as CSSProperties}
                     >
-                        {drivers.map(d => {
-                            const isDisabled = disabledNumbers?.has(d.driver_number) ?? false;
-                            return (
-                                <button
-                                    key={d.driver_number}
-                                    onClick={() => { if (!isDisabled) { onSelect(d); setOpen(false); } }}
-                                    disabled={isDisabled}
-                                    className={`w-full flex items-center px-3 py-2 text-left ${isDisabled ? 'opacity-35 cursor-not-allowed' : 'hover:bg-hover cursor-pointer'}`}
-                                >
-                                    <span className="team-bar" style={{ backgroundColor: `#${d.team_colour || '555'}` }} />
-                                    <span className="font-medium">{d.full_name}</span>
-                                    <span className="text-ink-3 text-xs ml-auto tabular-nums">{d.driver_number}</span>
-                                </button>
-                            );
-                        })}
-                    </motion.div>
-                )}
-            </AnimatePresence>
+                        <span className="driver-chip-bar" />
+                        <span className="driver-chip-pos">{pos ? `P${pos}` : '–'}</span>
+                        <span className="driver-chip-code">{d.name_acronym}</span>
+                    </button>
+                );
+            })}
         </div>
     );
 }
@@ -394,103 +398,65 @@ function InlineStints({ stints, loading }: { stints: Stint[]; loading: boolean }
     );
 }
 
-// ── SelectionItem Component ──────────────────────────────────────────────────
+// ── SelectionItem Component (compact summary card for a selected driver) ─────
 interface SelectionItemProps {
     sessionKey: string;
-    drivers: Driver[];
-    selection: Selection;
-    onUpdate: (selection: Selection) => void;
+    selection: Selection & { driver: Driver };
     onRemove: () => void;
-    canRemove: boolean;
     onDataLoaded: (id: string, data: FetchState) => void;
-    zIndex: number;
-    usedDriverNumbers: Set<number>;
     onSelectFastestLap: (selectionId: string) => void;
     stintCache: StintCache;
 }
 
-function SelectionItem({ sessionKey, drivers, selection, onUpdate, onRemove, canRemove, onDataLoaded, zIndex, usedDriverNumbers, onSelectFastestLap, stintCache }: SelectionItemProps) {
+function SelectionItem({ sessionKey, selection, onRemove, onDataLoaded, onSelectFastestLap, stintCache }: SelectionItemProps) {
     const [state, setState] = useState<FetchState>({
-        laps: [], loadingLaps: false, error: null
+        laps: [], loadingLaps: true, error: null
     });
-
-    const updateState = useCallback((update: Partial<FetchState>) => {
-        setState(prev => ({ ...prev, ...update }));
-    }, []);
 
     useEffect(() => {
         onDataLoaded(selection.id, state);
     }, [state, selection.id, onDataLoaded]);
 
+    // The driver is fixed for this card's lifetime (deselecting unmounts it)
+    const driverNumber = selection.driver.driver_number;
     useEffect(() => {
-        if (!selection.driver) return;
         const controller = new AbortController();
-        getLaps(parseInt(sessionKey), selection.driver!.driver_number, controller.signal)
-            .then(data => {
-                updateState({ laps: data.filter(hasLapTime), loadingLaps: false });
-            })
-            .catch(() => { if (!controller.signal.aborted) updateState({ error: 'Failed to load laps', loadingLaps: false }); });
-
+        getLaps(parseInt(sessionKey), driverNumber, controller.signal)
+            .then(data => setState({ laps: data.filter(hasLapTime), loadingLaps: false, error: null }))
+            .catch(() => { if (!controller.signal.aborted) setState(prev => ({ ...prev, error: 'Failed to load laps', loadingLaps: false })); });
         return () => controller.abort();
-    }, [selection.driver, sessionKey, updateState]);
+    }, [driverNumber, sessionKey]);
 
     const bestLap = state.laps.length
         ? state.laps.reduce((best, lap) => lap.duration < best.duration ? lap : best)
         : null;
 
-    const teamColor = selection.driver ? `#${selection.driver.team_colour || '555'}` : 'var(--line-strong)';
+    const stints = stintCache[driverNumber];
 
     return (
-        <div className="card relative flex flex-wrap items-center gap-x-6 gap-y-3 py-3! pl-5! pr-12!" style={{ zIndex }}>
-            <div className="absolute top-3 bottom-3 left-0 w-[3px] rounded-r" style={{ backgroundColor: teamColor }} />
-
-            {/* Driver Picker */}
-            <div className="w-56 shrink-0">
-                <DriverPicker
-                    drivers={drivers}
-                    selected={selection.driver}
-                    disabledNumbers={usedDriverNumbers}
-                    onSelect={d => {
-                        let hex = d.team_colour || '555555';
-                        if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-                        else if (hex.length !== 6) hex = '555555';
-                        updateState({ loadingLaps: true, error: null });
-                        onUpdate({ ...selection, driver: d, color: `#${hex}` });
-                    }}
-                />
-            </div>
-
-            {/* Best Lap Info + Fastest Lap Button */}
-            <div className="flex items-center gap-4 shrink-0">
-                <div>
-                    <div className="text-xs text-ink-3">Best lap</div>
-                    <div className="font-semibold tabular-nums">{bestLap ? formatLapTime(bestLap.duration) : '–:––.–––'}</div>
+        <div className="driver-summary" style={{ '--team': selection.color } as CSSProperties}>
+            <div className="flex items-center gap-2 min-w-0">
+                <span className="driver-chip-bar self-stretch" />
+                <div className="min-w-0 flex-1">
+                    <div className="font-medium truncate" title={selection.driver.full_name}>{selection.driver.full_name}</div>
+                    <div className="text-xs text-ink-3 tabular-nums flex items-center gap-1.5">
+                        {state.loadingLaps ? <><Spinner /> Loading laps…</>
+                            : state.error ? <span className="text-bad">{state.error}</span>
+                            : <>Best <span className="text-ink font-semibold">{bestLap ? formatLapTime(bestLap.duration) : '–:––.–––'}</span></>}
+                    </div>
                 </div>
-                {selection.driver && bestLap && !state.loadingLaps && (
-                    <button onClick={() => onSelectFastestLap(selection.id)} title="Add fastest lap to the comparison" className="btn btn-sm">
+                {bestLap && !state.loadingLaps && (
+                    <button onClick={() => onSelectFastestLap(selection.id)} title="Add fastest lap to the comparison" aria-label="Add fastest lap to the comparison" className="btn btn-icon">
                         <Zap className="w-3.5 h-3.5" />
-                        Add fastest lap
                     </button>
                 )}
-                {state.loadingLaps && <Spinner />}
-                {state.error && <span className="text-xs text-bad">{state.error}</span>}
-            </div>
-
-            {/* Inline Stints */}
-            {selection.driver && (
-                <div className="flex-1 min-w-[200px]">
-                    <InlineStints
-                        stints={stintCache[selection.driver.driver_number]?.stints ?? []}
-                        loading={stintCache[selection.driver.driver_number]?.loading ?? true}
-                    />
-                </div>
-            )}
-
-            {canRemove && (
-                <button onClick={onRemove} aria-label="Remove driver" className="btn btn-icon absolute right-3 top-1/2 -translate-y-1/2">
-                    <X className="w-4 h-4" />
+                <button onClick={onRemove} aria-label={`Deselect ${selection.driver.full_name}`} title="Deselect" className="btn btn-icon">
+                    <X className="w-3.5 h-3.5" />
                 </button>
-            )}
+            </div>
+            <div className="mt-2 pl-[11px]">
+                <InlineStints stints={stints?.stints ?? []} loading={stints?.loading ?? true} />
+            </div>
         </div>
     );
 }
@@ -506,7 +472,7 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
     const [paceData, setPaceData] = useState<Pace[]>([]);
     const [loadingPace, setLoadingPace] = useState(isRaceSession);
 
-    const [selections, setSelections] = useState<Selection[]>([{ id: '1', driver: null, color: '#e50000' }]);
+    const [selections, setSelections] = useState<Selection[]>([]);
     const [fetchedData, setFetchedData] = useState<Record<string, FetchState>>({});
 
     // Stint cache: driver_number -> { stints, loading }
@@ -516,11 +482,24 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
     // Selected laps for comparison; each entry keeps its own driver until removed or cleared
     const [comparisonEntries, setComparisonEntries] = useState<ComparisonEntry[]>([]);
 
-    // loadingDrivers starts true; sessionKey is fixed for the component's lifetime
+    // Session finishing / qualifying position per driver number (for chip order and labels)
+    const [positions, setPositions] = useState<Map<number, number>>(new Map());
+
+    // loadingDrivers starts true; sessionKey is fixed for the component's lifetime.
+    // Results are best-effort: if they fail, drivers fall back to driver-number order.
     useEffect(() => {
         const controller = new AbortController();
-        getDrivers(sessionKey, controller.signal)
-            .then(data => setDrivers(data.sort((a, b) => a.driver_number - b.driver_number)))
+        Promise.all([
+            getDrivers(sessionKey, controller.signal),
+            getResults(parseInt(sessionKey), controller.signal).catch(() => []),
+        ])
+            .then(([driverData, results]) => {
+                const pos = new Map<number, number>();
+                for (const r of results) if (r.position > 0) pos.set(r.driver_number, r.position);
+                const rank = (d: Driver) => pos.get(d.driver_number) ?? Number.MAX_SAFE_INTEGER;
+                setPositions(pos);
+                setDrivers(driverData.sort((a, b) => rank(a) - rank(b) || a.driver_number - b.driver_number));
+            })
             .catch(() => { })
             .finally(() => { if (!controller.signal.aborted) setLoadingDrivers(false); });
         return () => controller.abort();
@@ -573,20 +552,18 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
         return () => controllers.forEach(c => c.abort());
     }, [selections, sessionKey]);
 
-    const addSelection = () => {
-        setSelections(prev => [...prev, { id: Date.now().toString(), driver: null, color: '#e50000' }]);
-    };
-
-    const updateSelection = useCallback((sel: Selection) => {
-        setSelections(prev => prev.map(s => s.id === sel.id ? sel : s));
-        // Re-picking a driver who still has selected laps: keep their chips in the slot's colour
-        if (sel.driver) {
-            const key = entryKey(sel.driver);
-            setComparisonEntries(prev => prev.some(e => e.selectionId === key && e.color !== sel.color)
-                ? prev.map(e => e.selectionId === key ? { ...e, color: sel.color } : e)
-                : prev);
+    // Chip click: deselect if already selected, otherwise add (up to MAX_SELECTED_DRIVERS)
+    const toggleDriver = (d: Driver) => {
+        const id = entryKey(d);
+        if (selections.some(s => s.id === id)) {
+            removeSelection(id);
+            return;
         }
-    }, []);
+        if (selections.length >= MAX_SELECTED_DRIVERS) return;
+        // Re-selecting a driver who still has selected laps: keep their chips' existing colour
+        const color = comparisonEntries.find(e => e.selectionId === id)?.color ?? teamHex(d);
+        setSelections(prev => [...prev, { id, driver: d, color }]);
+    };
 
     const removeSelection = (id: string) => {
         setSelections(prev => prev.filter(s => s.id !== id));
@@ -642,8 +619,8 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
         setComparisonEntries([]);
     }, []);
 
-    // Set of driver numbers already in use (for deduplication)
-    const usedDriverNumbers = useMemo(() => {
+    // Driver numbers currently selected (chip highlight state)
+    const selectedDriverNumbers = useMemo(() => {
         return new Set(selections.filter(s => s.driver).map(s => s.driver!.driver_number));
     }, [selections]);
 
@@ -737,34 +714,46 @@ export default function CarDataDashboard({ sessionKey, sessionType, meetingName,
                 sub={`${sessionName} · telemetry comparison`}
             />
 
-            {/* Driver Selectors - Full Width */}
-            <div className="flex flex-col gap-2 mb-4">
+            {/* Driver selector: one-click chip grid, ordered by session position */}
+            <Card className={selections.length > 0 ? 'mb-2' : 'mb-4'}>
+                <CardHeader
+                    title="Drivers"
+                    sub={`Click to compare · ${selections.length}/${MAX_SELECTED_DRIVERS} selected`}
+                    action={selections.length > 0 && (
+                        <button onClick={() => { setSelections([]); setFetchedData({}); }} className="btn btn-sm">Clear</button>
+                    )}
+                />
                 {loadingDrivers ? (
-                    <Card><LoadingState label="Loading drivers…" className="py-4" /></Card>
+                    <LoadingState label="Loading drivers…" className="py-4" />
+                ) : drivers.length === 0 ? (
+                    <div className="text-ink-3 text-sm py-2">No drivers found for this session.</div>
                 ) : (
-                    <>
-                        {selections.map((sel, index) => (
-                            <SelectionItem
-                                key={sel.id}
-                                sessionKey={sessionKey}
-                                drivers={drivers}
-                                selection={sel}
-                                onUpdate={updateSelection}
-                                onRemove={() => removeSelection(sel.id)}
-                                canRemove={selections.length > 1}
-                                onDataLoaded={handleDataLoaded}
-                                zIndex={selections.length - index}
-                                usedDriverNumbers={usedDriverNumbers}
-                                onSelectFastestLap={handleSelectFastestLap}
-                                stintCache={stintCache}
-                            />
-                        ))}
-                        <button onClick={addSelection} className="btn self-start">
-                            <Plus className="w-4 h-4" /> Add driver
-                        </button>
-                    </>
+                    <DriverChipGrid
+                        drivers={drivers}
+                        positions={positions}
+                        selectedNumbers={selectedDriverNumbers}
+                        onToggle={toggleDriver}
+                        max={MAX_SELECTED_DRIVERS}
+                    />
                 )}
-            </div>
+            </Card>
+
+            {/* Selected driver summaries */}
+            {selections.length > 0 && (
+                <div className="driver-summary-grid mb-4">
+                    {selections.map(sel => sel.driver && (
+                        <SelectionItem
+                            key={sel.id}
+                            sessionKey={sessionKey}
+                            selection={{ ...sel, driver: sel.driver }}
+                            onRemove={() => removeSelection(sel.id)}
+                            onDataLoaded={handleDataLoaded}
+                            onSelectFastestLap={handleSelectFastestLap}
+                            stintCache={stintCache}
+                        />
+                    ))}
+                </div>
+            )}
 
             {/* Lap Time Chart */}
             {lapTimeSeries.length > 0 && (
