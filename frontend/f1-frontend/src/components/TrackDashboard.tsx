@@ -24,7 +24,7 @@ interface Props {
 
 type P = { x: number; y: number };
 
-const BIN_METERS = 24;       // dominance resolution
+const BIN_METERS = 100;       // dominance resolution
 const RESAMPLE_POINTS = 2000; // evenly spaced points along the outline
 
 // ── geometry helpers ─────────────────────────────────────────────────────────
