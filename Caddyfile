@@ -4,7 +4,14 @@
 {$DOMAIN} {
 	encode gzip zstd
 
-	# nginx in the frontend container serves the SPA and proxies /api to the app.
+	log {
+		output file /data/access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+		format json
+	}
+
 	reverse_proxy frontend:80
 }
 
